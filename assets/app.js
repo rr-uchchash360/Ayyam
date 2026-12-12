@@ -1,5 +1,5 @@
-/* Ayyam Site v1.0.0
-   Changed: Initial release. */
+/* Ayyam Site v1.0.1
+   Changed: releases load falls back to releases.json when the GitHub API fails, and the error shows the reason. */
 (function () {
   'use strict';
   const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
@@ -175,7 +175,7 @@
   function renderVersions() {
     const t = I18N[S.lang], box = $('#versions-list'); if (!box) return;
     if (!REPO) { box.innerHTML = `<p class="muted">${t.vr_norepo}</p>`; return; }
-    if (RELERR) { box.innerHTML = `<p class="muted">${t.vr_err} <a class="link" href="https://github.com/${REPO}/releases" target="_blank" rel="noopener">GitHub Releases</a></p>`; return; }
+    if (RELERR) { box.innerHTML = `<p class="muted">${t.vr_err} <small>(${esc(RELERR)})</small> <a class="link" href="https://github.com/${REPO}/releases" target="_blank" rel="noopener">GitHub Releases</a></p>`; return; }
     if (!REL) { box.innerHTML = `<p class="muted">${t.vr_loading}</p>`; return; }
     if (!REL.length) { box.innerHTML = `<p class="muted">${t.vr_none}</p>`; return; }
     const lt = latest(), loc = S.lang === 'bn' ? 'bn-BD' : 'en-US';
@@ -187,13 +187,19 @@
         <div class="assets">${assets}</div></details>`;
     }).join('');
   }
+  async function getJSON(u, h) {
+    const r = await fetch(u, { headers: h || {} });
+    if (!r.ok) throw new Error('HTTP ' + r.status);
+    return r.json();
+  }
   async function loadReleases() {
     if (REPO) {
-      try {
-        const r = await fetch(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { headers: { Accept: 'application/vnd.github+json' } });
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        REL = (await r.json()).filter(x => !x.draft);
-      } catch (e) { RELERR = String(e); }
+      try { REL = (await getJSON(`https://api.github.com/repos/${REPO}/releases?per_page=100`, { Accept: 'application/vnd.github+json' })).filter(x => !x.draft); }
+      catch (e) {
+        RELERR = 'GitHub API: ' + (e.message || e);
+        try { REL = (await getJSON('releases.json?_=' + Date.now())).filter(x => !x.draft); RELERR = ''; }
+        catch (e2) { RELERR += ' | releases.json: ' + (e2.message || e2); }
+      }
     }
     applyRelease(); renderVersions();
   }
