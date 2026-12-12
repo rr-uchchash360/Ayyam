@@ -1,0 +1,16 @@
+[
+ {
+  "tag_name": "v1.0.0",
+  "name": "v1.0.0",
+  "published_at": "2026-12-12T06:45:00Z",
+  "prerelease": false,
+  "body": "## Ayyam v1.0.0\n\nFirst public release.\n\n### Highlights\n\n- Live prayer waqt with a ticking countdown, a 24-hour bar and a progress pill.\n- Prayer times calculated on your device: Fajr and Isha at 18 degrees, Standard or Hanafi Asr, per-prayer offsets, configurable end of Isha, Tahajjud in the last third of the night.\n- Forbidden times with a warning 15 minutes ahead, plus Ishraq, Chasht, Awwabin and Tahajjud windows.\n- Sehri and Iftar countdowns on fasting days: Ramadan, Monday and Thursday, Ayyam al-Bid, Tasu'a and Ashura, Arafah, optional six fasts of Shawwal, and custom dates.\n- Hijri date with confirmed, planned and tabular month starts. On the 29th the widget asks whether the moon was sighted and remembers your answer.\n- Countdowns to Ramadan, both Eids, Shab-e-Barat, Shab-e-Meraj, Arafah and Ashura, and a marker for the odd nights of the last ten of Ramadan.\n- Year heatmap with Ramadan, weekends and special days marked.\n- Weather from Open-Meteo, place name and moon phase.\n- English and Bangla (with Bangla digits), light, dark or auto theme, custom accent colour, Celsius or Fahrenheit.\n- Small, medium and large sizes, with a configurable tap action.\n- Local cache with retry, and an asterisk on the widget when location, weather or the Hijri month is not fresh.\n- Optional once-a-day update check against GitHub Releases. It only notifies and never downloads anything.\n\n### Requirements\n\n- iOS 15 or later (older versions are not tested).\n- The Scriptable app and location permission for Scriptable.\n\n### Install\n\nDownload `Ayyam v1.0.0.scriptable`, open it, tap Share and choose Scriptable. No copy and paste needed. Full steps are in the README.",
+  "assets": [
+   {
+    "name": "Ayyam.v1.0.0.scriptable",
+    "size": 91238,
+    "browser_download_url": "https://github.com/rr-uchchash360/Ayyam/releases/download/v1.0.0/Ayyam.v1.0.0.scriptable"
+   }
+  ]
+ }
+]
