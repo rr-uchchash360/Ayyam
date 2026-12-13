@@ -1,5 +1,5 @@
-/* Ayyam Site v1.0.0
-   Changed: Initial release. */
+/* Ayyam Site v1.0.2
+   Changed: Added live per-release download-count labels in English and Bangla. */
 window.I18N = {
 en: {
   nav_preview: 'Live preview', nav_features: 'Features', nav_install: 'Install', nav_docs: 'Docs', nav_faq: 'FAQ',
@@ -8,7 +8,7 @@ en: {
   hero_sub: 'Ayyam is a single-file Scriptable widget: live prayer waqt, forbidden times, Sehri and Iftar, Hijri date with moon sighting, a year heatmap and weather. Calculated on your device.',
   cta_download: 'Download for Scriptable', cta_preview: 'Try the live preview', cta_copy: 'Copy script', copied: 'Copied',
   pv_title: 'Live preview', pv_sub: 'This is your actual ayyam.js running in the browser. Nothing is mocked. Tap the widget to run it the way iOS does when you tap it.',
-  nav_versions: 'Versions', vr_title: 'All versions', vr_sub: 'Every release from GitHub with its own version history. Download any version.', vr_latest: 'Latest', vr_pre: 'Pre-release', vr_none: 'No releases published yet.', vr_err: 'Could not load releases from GitHub right now.', vr_norepo: 'Repository not detected. Open this site from its GitHub Pages address.', vr_empty: 'No notes for this version.', vr_loading: 'Loading...',
+  nav_versions: 'Versions', vr_title: 'All versions', vr_sub: 'Every release from GitHub with its own version history. Download any version.', vr_latest: 'Latest', vr_pre: 'Pre-release', vr_none: 'No releases published yet.', vr_err: 'Could not load releases from GitHub right now.', vr_norepo: 'Repository not detected. Open this site from its GitHub Pages address.', vr_empty: 'No notes for this version.', vr_loading: 'Loading...', vr_downloads: 'downloads', vr_downloads_unavailable: 'count unavailable', vr_downloads_help: 'Total downloads of files attached to this GitHub release.',
   c_size: 'Widget size', c_small: 'Small', c_medium: 'Medium', c_large: 'Large',
   c_wlang: 'Widget language', c_wtheme: 'Widget theme', c_auto: 'Auto', c_dark: 'Dark', c_light: 'Light',
   c_cd: 'Bangla countdown', c_live: 'Live', c_time: 'Static', c_device: 'Device', c_param: 'Widget parameter',
@@ -36,7 +36,7 @@ bn: {
   hero_sub: 'Ayyam একটি একক-ফাইলের Scriptable উইজেট: লাইভ ওয়াক্ত, নিষিদ্ধ সময়, সেহরি ও ইফতার, চাঁদ দেখাসহ হিজরি তারিখ, বছরের হিটম্যাপ এবং আবহাওয়া। সব হিসাব আপনার ডিভাইসেই।',
   cta_download: 'Scriptable-এর জন্য ডাউনলোড', cta_preview: 'লাইভ প্রিভিউ দেখুন', cta_copy: 'স্ক্রিপ্ট কপি', copied: 'কপি হয়েছে',
   pv_title: 'লাইভ প্রিভিউ', pv_sub: 'এটি ব্রাউজারে চলা আপনার আসল ayyam.js। কিছুই নকল নয়। উইজেটে ট্যাপ করলে iOS-এ ট্যাপের মতোই স্ক্রিপ্ট চলবে।',
-  nav_versions: 'ভার্সন', vr_title: 'সব ভার্সন', vr_sub: 'GitHub-এর প্রতিটি রিলিজ, নিজস্ব ভার্সন হিস্টোরিসহ। যেকোনো ভার্সন ডাউনলোড করা যায়।', vr_latest: 'সর্বশেষ', vr_pre: 'প্রি-রিলিজ', vr_none: 'এখনো কোনো রিলিজ প্রকাশ হয়নি।', vr_err: 'এই মুহূর্তে GitHub থেকে রিলিজ লোড করা যায়নি।', vr_norepo: 'রিপোজিটরি শনাক্ত করা যায়নি। সাইটটি এর GitHub Pages ঠিকানা থেকে খুলুন।', vr_empty: 'এই ভার্সনের জন্য কোনো নোট নেই।', vr_loading: 'লোড হচ্ছে...',
+  nav_versions: 'ভার্সন', vr_title: 'সব ভার্সন', vr_sub: 'GitHub-এর প্রতিটি রিলিজ, নিজস্ব ভার্সন হিস্টোরিসহ। যেকোনো ভার্সন ডাউনলোড করা যায়।', vr_latest: 'সর্বশেষ', vr_pre: 'প্রি-রিলিজ', vr_none: 'এখনো কোনো রিলিজ প্রকাশ হয়নি।', vr_err: 'এই মুহূর্তে GitHub থেকে রিলিজ লোড করা যায়নি।', vr_norepo: 'রিপোজিটরি শনাক্ত করা যায়নি। সাইটটি এর GitHub Pages ঠিকানা থেকে খুলুন।', vr_empty: 'এই ভার্সনের জন্য কোনো নোট নেই।', vr_loading: 'লোড হচ্ছে...', vr_downloads: 'বার ডাউনলোড', vr_downloads_unavailable: 'ডাউনলোড সংখ্যা পাওয়া যায়নি', vr_downloads_help: 'এই GitHub Release-এর সঙ্গে যুক্ত ফাইলগুলোর মোট ডাউনলোড সংখ্যা।',
   c_size: 'উইজেটের সাইজ', c_small: 'ছোট', c_medium: 'মাঝারি', c_large: 'বড়',
   c_wlang: 'উইজেটের ভাষা', c_wtheme: 'উইজেটের থিম', c_auto: 'অটো', c_dark: 'ডার্ক', c_light: 'লাইট',
   c_cd: 'বাংলা কাউন্টডাউন', c_live: 'লাইভ', c_time: 'স্থির', c_device: 'ডিভাইস', c_param: 'উইজেট প্যারামিটার',

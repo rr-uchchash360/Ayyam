@@ -1,5 +1,5 @@
-/* Ayyam Site v1.0.1
-   Changed: releases load falls back to releases.json when the GitHub API fails, and the error shows the reason. */
+/* Ayyam Site v1.0.2
+   Changed: show live per-release asset download counts from the GitHub Releases API. */
 (function () {
   'use strict';
   const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
@@ -181,14 +181,18 @@
     const lt = latest(), loc = S.lang === 'bn' ? 'bn-BD' : 'en-US';
     box.innerHTML = REL.map((r, i) => {
       const d = r.published_at ? new Date(r.published_at).toLocaleDateString(loc, { year: 'numeric', month: 'short', day: 'numeric' }) : '';
-      const sc = scAsset(r), assets = (r.assets || []).filter(a => /\.(scriptable|js)$/i.test(a.name)).sort((a, b) => (b === sc) - (a === sc)).map(a => `<a class="btn sm${a === sc ? ' primary' : ''}" href="${esc(a.browser_download_url)}">${esc(a.name)} <small>${(a.size / 1024).toFixed(1)} KB</small></a>`).join('');
-      return `<details class="vitem"${i === 0 ? ' open' : ''}><summary><b>${esc(r.tag_name)}</b>${r === lt ? `<span class="tag">${t.vr_latest}</span>` : ''}${r.prerelease ? `<span class="tag mute">${t.vr_pre}</span>` : ''}<time>${d}</time></summary>
+      const sc = scAsset(r), releaseAssets = r.assets || [];
+      const knownCounts = releaseAssets.filter(a => Number.isFinite(Number(a.download_count)));
+      const downloads = knownCounts.length ? knownCounts.reduce((sum, a) => sum + Number(a.download_count || 0), 0) : null;
+      const downloadLabel = downloads === null ? t.vr_downloads_unavailable : `${downloads.toLocaleString(loc)} ${t.vr_downloads}`;
+      const assets = releaseAssets.filter(a => /\.(scriptable|js)$/i.test(a.name)).sort((a, b) => (b === sc) - (a === sc)).map(a => `<a class="btn sm${a === sc ? ' primary' : ''}" href="${esc(a.browser_download_url)}">${esc(a.name)} <small>${(a.size / 1024).toFixed(1)} KB</small></a>`).join('');
+      return `<details class="vitem"${i === 0 ? ' open' : ''}><summary><b>${esc(r.tag_name)}</b>${r === lt ? `<span class="tag">${t.vr_latest}</span>` : ''}${r.prerelease ? `<span class="tag mute">${t.vr_pre}</span>` : ''}<span class="vdownloads" title="${esc(t.vr_downloads_help)}">↓ ${downloadLabel}</span><time>${d}</time></summary>
         <div class="notes">${r.body && r.body.trim() ? md(r.body) : `<p class="muted">${t.vr_empty}</p>`}</div>
         <div class="assets">${assets}</div></details>`;
     }).join('');
   }
   async function getJSON(u, h) {
-    const r = await fetch(u, { headers: h || {} });
+    const r = await fetch(u, { headers: h || {}, cache: 'no-store' });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }

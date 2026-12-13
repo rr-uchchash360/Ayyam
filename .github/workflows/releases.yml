@@ -1,26 +1,31 @@
-# Ayyam Site v1.0.1
-# Changed: Added - keeps releases.json in sync with GitHub Releases (fallback when the API is rate limited).
+# Ayyam Site v1.0.2
+# Changed: Refresh release asset download_count in the fallback data every six hours.
 name: Update releases.json
 on:
   release:
     types: [published, edited, deleted, released, prereleased]
   workflow_dispatch:
+  schedule:
+    - cron: "17 */6 * * *"
 permissions:
   contents: write
 jobs:
   update:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - name: Checkout default branch
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.repository.default_branch }}
       - name: Fetch releases
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api "repos/${{ github.repository }}/releases?per_page=100" \
-            --jq '[.[] | select(.draft | not) | {tag_name, name, published_at, prerelease, body, assets: [.assets[] | {name, size, browser_download_url}]}]' > releases.json
+            --jq '[.[] | select(.draft | not) | {tag_name, name, published_at, prerelease, body, assets: [.assets[] | {name, size, browser_download_url, download_count}]}]' > releases.json
       - name: Commit
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add releases.json
-          git diff --cached --quiet || (git commit -m "Update releases.json" && git push)
+          git diff --cached --quiet || (git commit -m "Update releases.json" && git push origin HEAD:${{ github.event.repository.default_branch }})
