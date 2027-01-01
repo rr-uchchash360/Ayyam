@@ -1,5 +1,5 @@
-<!-- Ayyam README v1.0.0
-     Changed: Initial release. -->
+<!-- Ayyam README v1.1.0
+     Changed: In-app settings, notifications, backup, layout options, high-latitude support and fixes. -->
 # Ayyam
 
 [![Latest release](https://img.shields.io/github/v/release/rr-uchchash360/Ayyam?label=latest&color=0477BF)](https://github.com/rr-uchchash360/Ayyam/releases/latest)
@@ -8,7 +8,7 @@
 
 English | [Bangla](README.bn.md)
 
-Ayyam is an open source iOS widget for [Scriptable](https://scriptable.app). It shows live prayer times (waqt), forbidden times, Sehri and Iftar, the Hijri date with moon sighting, special-day countdowns, a year heatmap and weather in one widget. Everything about prayer times, Hijri dates and the heatmap is calculated on your device. The widget is available in English and Bangla, in light and dark themes, and in small, medium and large sizes.
+Ayyam is an open source iOS widget for [Scriptable](https://scriptable.app). It shows live prayer times (waqt), forbidden times, Sehri and Iftar, the Hijri date with moon sighting, special-day countdowns, a year heatmap and weather in one widget. Everything about prayer times, Hijri dates and the heatmap is calculated on your device. You can change its settings and turn on notifications inside the app, without editing code. The widget is available in English and Bangla, in light and dark themes, and in small, medium and large sizes.
 
 - Live preview: https://rr-uchchash360.github.io/Ayyam/
 - Latest release: https://github.com/rr-uchchash360/Ayyam/releases/latest
@@ -41,20 +41,25 @@ Click an image to open it in full size. The website above also has a live previe
 
 ## Features
 
-- Live clock (HH:MM:SS), a 24-hour bar with prayer periods, and a progress pill showing the current waqt with a ticking countdown.
-- Prayer times calculated from the sun position: Fajr and Isha at 18 degrees, Asr by Standard or Hanafi method, adjustable offset for every prayer, configurable end of Isha (half of the night by default) and Tahajjud in the last third of the night.
+- Live 12-hour clock (H:MM:SS), a 24-hour bar with prayer periods, and a progress pill showing the current waqt with a countdown that ticks or shows the end time.
+- Prayer times calculated from the sun position: Fajr and Isha angles (18 degrees by default), Asr by Standard or Hanafi method, adjustable offset for every prayer, configurable end of Isha (half of the night by default) and Tahajjud in the last third of the night.
+- High latitudes: when twilight does not end or the sun does not rise or set, times are estimated and marked as such in the timetable.
 - Forbidden times: after sunrise, at zenith and before sunset until Maghrib, with a warning 15 minutes ahead.
 - Nafl windows: Ishraq, Chasht, Awwabin and Tahajjud.
 - Sehri and Iftar countdowns on fasting days: Ramadan, Monday and Thursday, Ayyam al-Bid (13 to 15), Tasu'a and Ashura, Arafah, optional six fasts of Shawwal and your own dates. Eid days and the days of Tashriq are never marked as fasting days.
 - Reminder for the next sunnah fast starting from Asr, and Ramadan day count with days left and marks for the odd nights of the last ten.
 - Countdowns to Ramadan, Eid al-Fitr, Eid al-Adha, Shab-e-Barat, Shab-e-Meraj, Arafah and Ashura.
 - Hijri date with a clear data-health mark when the month start is not announced yet. On the 29th the widget asks whether the moon was sighted and remembers your answer.
-- Year heatmap: every day of the year, today filling as the day passes, Ramadan in green, weekends highlighted, Eid, Arafah and Ashura dotted.
+- Year heatmap: every day of the year, today filling as the day passes, Ramadan in green, your weekend days (Friday and Saturday by default) highlighted, Eid, Arafah and Ashura dotted.
 - Weather (current, high and low) from Open-Meteo, place name, moon phase with illumination.
 - English and Bangla (with Bangla digits), light, dark or automatic theme, custom accent colour, Celsius or Fahrenheit.
-- Tap action: large widget, timetable with status, medium or small view.
+- In-app menu: preview (large, medium, small or timetable), timetable with status, settings and backup.
+- Settings screen with a live widget preview: language, theme, colours, Asr method, times, nafl, fasting, reminders, special days, location and widget size.
+- Choose which parts of each widget size are shown.
+- Optional notifications: prayer start, before and ending, Jumu'ah and Surah Al-Kahf, nafl and forbidden times, Sehri, Iftar and sunnah fasts, special days, moon sighting, new Hijri month, daily summary, rain, new version and stale location, with sound and quiet hours.
+- Backup and restore of settings and confirmed Hijri months.
 - Local cache, retry logic, and an asterisk on the widget when location, weather or the Hijri month is not fresh.
-- Optional once-a-day update check against GitHub Releases. It only notifies; it never downloads anything.
+- Once-a-day update check (on by default) against GitHub Releases. It only notifies; it never downloads anything.
 
 ## Requirements
 
@@ -74,8 +79,17 @@ No copy and paste is needed.
    - When Interacting: Run Script
    - Parameter: optional, see Widget parameters below
 5. Allow location: Settings, Privacy and Security, Location Services, Scriptable. Choose Always and turn on Precise Location.
+6. Optional: run Ayyam in Scriptable, open Settings, then Notifications, and turn on Allow notifications. Allow the iOS permission if asked.
 
 If you prefer to copy the code, the project website has a Copy script button, and `ayyam.js` in this repository is the same source.
+
+## Settings, notifications and backup
+
+Run Ayyam in Scriptable, or tap the widget, to open the menu: Preview, Timetable, Settings, Backup.
+
+- **Settings** are saved when you close the screen, in `config.ayyam/settings.json` (iCloud Drive if available, otherwise on the device). Priority: widget parameter, then saved settings, then `CONFIG`.
+- **Notifications** are off by default. iOS keeps a limited number pending, so Ayyam schedules up to 60 for the next 7 days (adjustable from 1 to 14). They are refreshed when the script runs; open Ayyam from time to time. A widget with a parameter does not reschedule them while a run without a parameter has scheduled them in the last 12 hours.
+- **Backup** saves your settings and confirmed Hijri months to a JSON file and restores them.
 
 ## Widget parameters
 
@@ -84,26 +98,30 @@ Set them in the widget's Parameter field. Separate with commas, in any order. Ex
 | Parameter | Effect |
 | --- | --- |
 | `en` or `bn` | Language |
-| `live` or `time` | Bangla countdown style: ticking timers or static end times |
+| `live` or `time` | Countdown style in both languages: ticking timers or static end times |
 | `hanafi` or `standard` | Asr method |
 | `auto`, `dark` or `light` | Theme |
 | `fast` | Treat every day as a fasting day (shows Sehri and Iftar) |
 | `#RRGGBB` | Accent colour |
 | `c` or `f` | Temperature unit |
-| `-1`, `0`, `1` | Hijri day offset for tabular months (one digit) |
+| `-2` to `2` | Hijri day offset; months you confirmed are not shifted |
 | `ds+N`, `di+N` | District offset in minutes for Sehri and Iftar |
 | `isha0.5` | Isha ends at this share of the night (0.3 to 0.667) |
 
 ## Configuration
 
-Open the script in Scriptable and edit the `CONFIG` block at the top.
+Most options are in the Settings screen. You can also open the script in Scriptable and edit the `CONFIG` block at the top; saved settings override it.
 
 | Option | Purpose |
 | --- | --- |
 | `language`, `banglaDigits` | Default language and digits |
 | `asr`, `theme`, `bnCountdown` | Defaults for the parameters above |
 | `tapAction` | `large`, `table`, `widget` or `small` |
-| `accent`, `warnColor`, `alertColor` | Colours |
+| `accent`, `accentLight`, `warnColor`, `alertColor`, `ramadanColor`, `bgDark`, `bgLight` | Colours |
+| `fajrAngle`, `ishaAngle`, `ishaEndFrac` | Fajr and Isha angles, end of Isha |
+| `weekendDays` | `friSat`, `satSun` or `fri` |
+| `show`, `small`, `sizeAdj` | Visible parts and widget size |
+| `notify` | Notifications |
 | `adj`, `forbidden`, `warnMinutes` | Per-prayer offsets, forbidden windows, warning lead time |
 | `nafl`, `naflTimes` | Which nafl windows to show and how they are timed |
 | `fasting`, `reminder`, `events` | Which fasts, reminders and countdowns are active |
@@ -111,27 +129,28 @@ Open the script in Scriptable and edit the `CONFIG` block at the top.
 | `ifb` | District Sehri and Iftar minutes |
 | `defaultLocation` | Used when location is unavailable |
 | `refreshMin`, `locationAccuracy`, `locationMoveKm` | Refresh and location behaviour |
-| `updateRepo` | `rr-uchchash360/repo` used by the update check |
+| `updateRepo` | `rr-uchchash360/Ayyam` used by the update check |
 
 ### Hijri months
 
-Priority: months you confirmed on the device, then `hijriStarts`, then `hijriPlanned` (shifted by your confirmations), then the tabular calendar. A mark in the footer means the current month is not announced yet. On the 29th of a month with no confirmed start, tap the widget and answer whether the moon was sighted.
+Priority: month starts entered in Settings (Advanced, Dates), then your moon sighting answers, then `hijriStarts`, then `hijriPlanned` (shifted by your confirmations), then the tabular calendar. A mark in the footer means the current month is not announced yet. On the 29th, after Maghrib, if the next month has no confirmed start, tap the widget and answer whether the moon was sighted.
 
 ## Updating
 
-Download the newest `.scriptable` file from [Releases](https://github.com/rr-uchchash360/Ayyam/releases/latest) and add it through the Share sheet again. Each release has its own notes, so the version history of every version is on the Releases page and on the website under Versions. If `updateRepo` in the script is set to this repository, the widget shows an arrow in its footer when a newer release exists.
+Download the newest `.scriptable` file from [Releases](https://github.com/rr-uchchash360/Ayyam/releases/latest) and add it through the Share sheet again. Settings are stored outside the script, so they stay. Edits made directly in `CONFIG` are replaced. Confirmed Hijri months from v1.0.0 are copied to the new `config.ayyam` folder automatically. Each release has its own notes, so the version history of every version is on the Releases page and on the website under Versions. If `updateRepo` in the script is set to this repository, the widget shows an arrow in its footer when a newer release exists.
 
 ## Privacy
 
 - Prayer times, Hijri dates and the heatmap are computed on your device.
 - Weather is requested from Open-Meteo with coordinates rounded to three decimals.
 - The place name comes from Apple reverse geocoding on iOS.
-- The update check sends one request to GitHub per day, and only if enabled.
+- The update check sends at most one successful request to GitHub per day. It is on by default and can be turned off.
+- Settings and confirmed months stay in your own iCloud Drive or device. Notifications are scheduled locally.
 - No analytics, no accounts, no tracking.
 
 ## Notes
 
-Prayer times are calculated. For worship decisions confirm with your local authority and use the offsets (`adj`, `ds`, `di`) to match it.
+Prayer times are calculated. For worship decisions confirm with your local authority and use the offsets (`adj`, `ds`, `di`) to match it. High-latitude times are estimates.
 
 ## Contributing
 

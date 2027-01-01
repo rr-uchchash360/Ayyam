@@ -1,8 +1,8 @@
 // Variables used by Scriptable.
 // These must be at the very top of the file. Do not edit.
 // icon-color: red; icon-glyph: clock;
-// Ayyam v1.0.0 · small / medium / large widget · English / বাংলা
-// Widget Parameter (comma separated, any order): en|bn · live|time · hanafi|standard · auto|dark|light · fast · #RRGGBB · c|f · -1|0|1 · ds+N · di+N · isha0.5
+// Ayyam v1.1.0 · small / medium / large widget · English / Bangla
+// Widget Parameter (comma separated, any order): en|bn · live|time · hanafi|standard · auto|dark|light · fast · #RRGGBB · c|f · -2..2 · ds+N · di+N · isha0.5
 // iOS: Settings → Privacy & Security → Location Services → Scriptable → "Always" + "Precise Location".
 
 const CONFIG = {
@@ -38,13 +38,14 @@ const CONFIG = {
   showMoon: true,
   showMoonPct: true,
   weekendHighlight: true,
+  weekendDays: "friSat",   // "friSat" | "satSun" | "fri"
   showNextFajr: true,
   showJumuahName: true,
 
   ishaEndFrac: 0.5,        // Isha ends at this share of the night; 0.667 = no gap
 
   staleLocationMin: 60,
-  staleWeatherMin: 30,
+  staleWeatherMin: 90,
 
   nafl: { ishraq: true, chasht: true, awwabin: true, tahajjud: true },
   naflTimes: {
@@ -114,7 +115,7 @@ const CONFIG = {
 
   defaultLocation: { lat: 23.8103, lon: 90.4125, place: "Dhaka", placeBn: "ঢাকা" },
 
-  refreshMin: 15,
+  refreshMin: 30,
   retryMin: 1,
   locationAccuracy: "hundred",   // "best" | "tenMeters" | "hundred" | "kilometer" | "threeKilometers"
   locationMoveKm: 1,
@@ -123,7 +124,754 @@ const CONFIG = {
   updateRepo: "rr-uchchash360/Ayyam"
 };
 
-const VERSION = "1.0.0";
+// ── SETTINGS ───────────────────────────────────────────────
+// Saved values override CONFIG defaults; the widget parameter overrides both.
+CONFIG.show = {
+  medium: { hero: true, pill: true, bar: true, heatmap: true, months: true, footer: true },
+  large:  { hero: true, pill: true, bar: true, prayers: true, extras: true, heatmap: true, months: true, footer: true }
+};
+CONFIG.sizeAdj = { width: 0, height: 0 };
+CONFIG.fajrAngle = 18;
+CONFIG.ishaAngle = 18;
+
+const setDefaults = JSON.parse(JSON.stringify(CONFIG));
+let setFm = FileManager.local(), setCloud = false;
+try { const f = FileManager.iCloud(); if (f.fileExists(f.documentsDirectory())) { setFm = f; setCloud = true; } } catch (e) {}
+const setDir = setFm.joinPath(setFm.documentsDirectory(), "config.ayyam");
+const setFile = setFm.joinPath(setDir, "settings.json");
+let SAVED = {};
+let SET_OK = true; // false when the settings file cannot be read
+try {
+  await migrate(setFm, setCloud, "settings.json");
+  if (setFm.fileExists(setFile)) {
+    if (setCloud && !setFm.isFileDownloaded(setFile)) await withTimeout(setFm.downloadFileFromiCloud(setFile), 8000, "iCloud");
+    const raw = JSON.parse(setFm.readString(setFile));
+    if (!raw || typeof raw !== "object") throw new Error("unreadable settings");
+    SAVED = raw;
+  }
+} catch (e) { SAVED = {}; SET_OK = false; }
+
+/** Applies one dotted-path value (e.g. "small.place"); unknown or mistyped values are ignored. */
+function setApply(path, val) {
+  const keys = path.split("."), last = keys.pop();
+  let o = CONFIG;
+  for (const k of keys) { o = o[k]; if (!o || typeof o !== "object") return; }
+  const ok = keys[0] === "hijriStarts" || path === "accentLight" ||
+    (last in o && typeof o[last] === typeof val && Array.isArray(o[last]) === Array.isArray(val));
+  if (ok) o[last] = val;
+}
+function setApplyAll() {
+  Object.assign(CONFIG, JSON.parse(JSON.stringify(setDefaults)));
+  Object.keys(SAVED).forEach(p => setApply(p, SAVED[p]));
+}
+function setWrite() {
+  if (!SET_OK) return;
+  if (!setFm.fileExists(setDir)) setFm.createDirectory(setDir, true);
+  setFm.writeString(setFile, JSON.stringify(SAVED));
+}
+const setGet = p => p.split(".").reduce((o, k) => (o == null ? o : o[k]), CONFIG);
+async function setPick(title, options) {
+  const a = new Alert();
+  a.title = title;
+  options.forEach(o => a.addAction(o));
+  a.addCancelAction(tr("Cancel|বাতিল"));
+  return await a.presentSheet();
+}
+
+// UI labels are written as "English|Bangla"
+const tr = s => s.split("|")[CONFIG.language === "bn" ? 1 : 0] || s;
+
+// Plain-language names for every on/off option
+const setNames = {
+  hero: "Clock and weather|ঘড়ি ও আবহাওয়া", pill: "Current prayer|চলতি ওয়াক্ত", bar: "Day progress bar|দিনের বার",
+  heatmap: "Year calendar|বছরের ক্যালেন্ডার", months: "Month names|মাসের নাম", footer: "Date line|তারিখের লাইন",
+  prayers: "Prayer times|নামাজের সময়", extras: "Nafl and forbidden times|নফল ও নিষিদ্ধ সময়",
+  place: "Place name|জায়গার নাম", hijri: "Hijri date|হিজরি তারিখ", tag: "Reminder line|রিমাইন্ডার লাইন",
+  yearLeft: "Days left in year|বছরের বাকি দিন", dayLeft: "Time left today|আজকের বাকি সময়", hiLo: "High and low temperature|সর্বোচ্চ ও সর্বনিম্ন তাপমাত্রা",
+  ishraq: "Ishraq|ইশরাক", chasht: "Chasht|চাশত", awwabin: "Awwabin|আওয়াবিন", tahajjud: "Tahajjud|তাহাজ্জুদ",
+  ramadan: "Ramadan|রমজান", monThu: "Monday and Thursday|সোম ও বৃহস্পতি", ayyamBid: "Ayyam al-Bid|আইয়ামে বীজ",
+  ashura: "Ashura|আশুরা", arafah: "Arafah|আরাফা", shawwalSix: "Six of Shawwal|শাওয়ালের ছয় রোজা",
+  eid: "Eid|ঈদ", eidFitr: "Eid al-Fitr|ঈদুল ফিতর", eidAdha: "Eid al-Adha|ঈদুল আযহা",
+  shabBarat: "Shab-e-Barat|শবে বরাত", shabMeraj: "Shab-e-Meraj|শবে মেরাজ"
+};
+const setColors = [["#0477BF", "Blue|নীল"], ["#2dd4bf", "Teal|ফিরোজা"], ["#30d158", "Green|সবুজ"],
+  ["#ff9f0a", "Orange|কমলা"], ["#ff453a", "Red|লাল"], ["#bf5af2", "Purple|বেগুনি"]];
+
+// Items: [path, label, type] or ["@page", label, symbol]. No type means an on/off switch.
+const group = (path, keys) => keys.split(" ").map(k => [path + "." + k, setNames[k]]);
+const num2 = (path, label, min, max) => [path, label, [min, max]];
+const setPages = {
+  home: [["language", "Language / ভাষা|ভাষা / Language", [["en", "English"], ["bn", "বাংলা"]]],
+    ["theme", "Theme|থিম", [["auto", "Automatic|স্বয়ংক্রিয়"], ["dark", "Dark|ডার্ক"], ["light", "Light|লাইট"]]],
+    ["accent", "Color|রং", "color"],
+    ["asr", "Asr method|আসরের পদ্ধতি", [["standard", "Standard|সাধারণ"], ["hanafi", "Hanafi|হানাফি"]]],
+    ["@small", "Small widget|ছোট উইজেট", "square.fill"], ["@medium", "Medium widget|মাঝারি উইজেট", "rectangle.fill"],
+    ["@large", "Large widget|বড় উইজেট", "square.grid.2x2.fill"], ["@worship", "Nafl and fasting|নফল ও রোজা", "moon.stars.fill"],
+    ["@advanced", "Advanced|আরও অপশন", "gearshape.fill"]],
+  small: group("small", "place hijri tag yearLeft dayLeft hiLo"),
+  medium: group("show.medium", "hero pill bar heatmap months footer"),
+  large: group("show.large", "hero pill bar prayers extras heatmap months footer"),
+  worship: [...group("nafl", "ishraq chasht awwabin tahajjud"), ["@fasting", "Fasting days|রোজার দিন", "sun.max.fill"],
+    ["@reminder", "Fasting reminders|রোজার রিমাইন্ডার", "bell.fill"], ["@events", "Special days|বিশেষ দিন", "calendar"]],
+  fasting: group("fasting", "ramadan monThu ayyamBid ashura arafah shawwalSix"),
+  reminder: group("reminder", "monThu ayyamBid ashura arafah shawwalSix"),
+  events: group("events", "ramadan eidFitr eidAdha shabBarat shabMeraj arafah ashura"),
+  advanced: [["@content", "Extra details|বাড়তি তথ্য", "eye.fill"], ["@times", "Time adjustments|সময় সমন্বয়", "clock.fill"],
+    ["@colors", "More colors|আরও রং", "paintbrush.fill"], ["@location", "Location and refresh|লোকেশন ও রিফ্রেশ", "mappin.and.ellipse"],
+    ["@dates", "Dates|তারিখ", "calendar"], ["@size", "Widget size|উইজেটের মাপ", "slider.horizontal.3"]],
+  content: [["showWeather", "Weather|আবহাওয়া"], ["showPlace", "Place name|জায়গার নাম"], ["showHijri", "Hijri date|হিজরি তারিখ"],
+    ["showMoon", "Moon phase|চাঁদের দশা"], ["showMoonPct", "Moon percentage|চাঁদের শতাংশ"], ["showNextFajr", "Next Fajr at night|রাতে পরের ফজর"],
+    ["showJumuahName", "Show Jumu'ah on Friday|শুক্রবারে জুমা লেখা"], ["weekendHighlight", "Highlight weekends|ছুটির দিন আলাদা রং"],
+    ["weekendDays", "Weekend|সাপ্তাহিক ছুটি", [["friSat", "Fri, Sat|শুক্র, শনি"], ["satSun", "Sat, Sun|শনি, রবি"], ["fri", "Fri|শুক্র"]]],
+    ["showFastTimes", "Sehri and Iftar|সেহরি ও ইফতার"], ["showRamadanHeat", "Ramadan on calendar|ক্যালেন্ডারে রমজান"],
+    ["showRamadanInfo", "Ramadan days left|রমজানের বাকি দিন"], ["showLaylatMark", "Laylat al-Qadr mark|কদরের রাতের চিহ্ন"],
+    ["showEventCountdown", "Special day countdown|বিশেষ দিনের কাউন্টডাউন"], ["showMoonSight", "Moon sighting|চাঁদ দেখা"],
+    ["showSpecialDots", "Dots on special days|বিশেষ দিনে ডট"], ...group("heatDots", "eid arafah ashura"),
+    ["showFastReminder", "Fasting reminder line|রোজার রিমাইন্ডার"], ["banglaDigits", "Bangla digits|বাংলা সংখ্যা"],
+    ["checkUpdates", "Check for updates|আপডেট চেক"],
+    ["tapAction", "Preview style|প্রিভিউ ধরন", [["large", "Large|বড়"], ["widget", "Medium|মাঝারি"], ["small", "Small|ছোট"], ["table", "Timetable|টাইমটেবিল"]]],
+    ["bnCountdown", "Countdown style|কাউন্টডাউনের ধরন", [["live", "Live|চলমান"], ["time", "End time|শেষ সময়"]]],
+    ["tempUnit", "Temperature|তাপমাত্রা", [["C", "Celsius"], ["F", "Fahrenheit"]]]],
+  times: [num2("fajrAngle", "Fajr angle|ফজরের কোণ", 10, 24), num2("ishaAngle", "Isha angle|এশার কোণ", 10, 24),
+    num2("ishaEndFrac", "Isha ends (part of night)|এশার শেষ (রাতের অংশ)", 0.3, 0.667), num2("warnMinutes", "Warning minutes|সতর্কতার মিনিট", 0, 60),
+    ..."Fajr Sunrise Dhuhr Asr Sunset Maghrib Isha".split(" ").map(k => num2("adj." + k, k + " (+/- min)|" + k + " (+/- মিনিট)", -60, 60)),
+    ..."sunriseFrom sunriseTo noonFrom noonTo sunsetFrom".split(" ").map(k => num2("forbidden." + k, "Forbidden " + k + "|নিষিদ্ধ " + k, -60, 60)),
+    num2("naflTimes.ishraqAfter", "Ishraq after sunrise|সূর্যোদয়ের পরে ইশরাক", 0, 90), num2("naflTimes.chashtAt", "Chasht (part of day)|চাশত (দিনের অংশ)", 0.1, 0.45),
+    num2("naflTimes.awwabinAfter", "Awwabin after Maghrib|মাগরিবের পরে আওয়াবিন", 0, 60),
+    num2("ifb.districtSehri", "District Sehri (min)|জেলার সেহরি", -30, 30), num2("ifb.districtIftar", "District Iftar (min)|জেলার ইফতার", -30, 30)],
+  colors: [["accentLight", "Light theme color|লাইট থিমের রং", "color"], ["warnColor", "Warning|সতর্কতা", "color"],
+    ["alertColor", "Forbidden|নিষিদ্ধ", "color"], ["ramadanColor", "Ramadan|রমজান", "color"],
+    ["bgDark", "Dark background|ডার্ক ব্যাকগ্রাউন্ড", "color"], ["bgLight", "Light background|লাইট ব্যাকগ্রাউন্ড", "color"]],
+  location: [num2("defaultLocation.lat", "Default latitude|ডিফল্ট latitude", -90, 90), num2("defaultLocation.lon", "Default longitude|ডিফল্ট longitude", -180, 180),
+    ["defaultLocation.place", "Place (English)|জায়গা (English)", "text"], ["defaultLocation.placeBn", "Place (Bangla)|জায়গা (বাংলা)", "text"],
+    ["locationAccuracy", "Accuracy|নির্ভুলতা", [["best", "Best|সেরা"], ["tenMeters", "10 m|১০ মিটার"], ["hundred", "100 m|১০০ মিটার"], ["kilometer", "1 km|১ কিমি"], ["threeKilometers", "3 km|৩ কিমি"]]],
+    num2("refreshMin", "Refresh minutes|রিফ্রেশ (মিনিট)", 1, 180), num2("retryMin", "Retry minutes|পুনঃচেষ্টা (মিনিট)", 1, 60),
+    num2("locationMoveKm", "Update after km|কত কিমি সরলে আপডেট", 0.1, 25), num2("staleLocationMin", "Old location after (min)|পুরনো লোকেশন (মিনিট)", 5, 1440),
+    num2("staleWeatherMin", "Old weather after (min)|পুরনো আবহাওয়া (মিনিট)", 5, 180), num2("cacheMaxAgeHours", "Cache hours|ক্যাশ (ঘণ্টা)", 1, 168)],
+  dates: [num2("hijriOffset", "Hijri offset|হিজরি অফসেট", -2, 2), ["extraFastDates", "Extra fasting dates|বাড়তি রোজার তারিখ", "list"],
+    num2("ramadanCountDays", "Ramadan countdown days|রমজান কাউন্টডাউন", 0, 60), num2("countdownDays", "Event countdown days|ইভেন্ট কাউন্টডাউন", 0, 30),
+    num2("ramLeftFromDay", "Show days left from fast|কত রোজা থেকে বাকি", 1, 30)],
+  size: [num2("sizeAdj.width", "Width +/-|প্রস্থ +/-", -60, 60), num2("sizeAdj.height", "Height +/-|উচ্চতা +/-", -60, 60),
+    num2("small.pad", "Small widget padding|ছোট উইজেটের প্যাডিং", 6, 16)]
+};
+
+/** Runs the real widget script inside the WebView against a browser version of the Scriptable API. */
+async function runPreview(D, saved, family) {
+  var noop = function () {};
+  function Size(w, h) { this.width = w; this.height = h; }
+  function Rect(x, y, w, h) { this.x = x; this.y = y; this.width = w; this.height = h; }
+  function Point(x, y) { this.x = x; this.y = y; }
+  function Color(hex, a) {
+    var h = hex.replace("#", ""), n = parseInt(h, 16);
+    this.css = "rgba(" + (n >> 16 & 255) + "," + (n >> 8 & 255) + "," + (n & 255) + "," + (a == null ? 1 : a) + ")";
+  }
+  Color.gray = function () { return new Color("#8e8e93"); };
+  var font = function (weight, family) { return function (s) { return { size: s, css: weight + " " + s + "px " + (family || "-apple-system") }; }; };
+  var Font = { systemFont: font(400), mediumSystemFont: font(500), semiboldSystemFont: font(600), boldSystemFont: font(700),
+    mediumRoundedSystemFont: font(500, "ui-rounded,-apple-system"), semiboldRoundedSystemFont: font(600, "ui-rounded,-apple-system"),
+    boldRoundedSystemFont: font(700, "ui-rounded,-apple-system"), semiboldMonospacedSystemFont: font(600, "ui-monospace,monospace") };
+  function Node(kind) { this.kind = kind; this.items = []; this.pad = [0, 0, 0, 0]; this.dir = "row"; }
+  Node.prototype = {
+    add: function (n) { this.items.push(n); return n; },
+    addStack: function () { return this.add(new Node("stack")); },
+    addText: function (t) { var n = this.add(new Node("text")); n.text = t; return n; },
+    addDate: function (d) { var n = this.add(new Node("date")); n.date = d; return n; },
+    addImage: function (i) { var n = this.add(new Node("image")); n.image = i; return n; },
+    addSpacer: function (len) { this.add(new Node("spacer")).len = len; },
+    layoutVertically: function () { this.dir = "column"; }, layoutHorizontally: function () { this.dir = "row"; },
+    centerAlignContent: function () { this.center = true; }, setPadding: function (t, l, b, r) { this.pad = [t, r, b, l]; },
+    applyTimerStyle: noop, leftAlignText: function () { this.align = "left"; }, rightAlignText: function () { this.align = "right"; }
+  };
+  function ListWidget() { var n = new Node("stack"); n.dir = "column"; n.pad = [16, 16, 16, 16]; return n; }
+  function Path() { this.parts = []; }
+  Path.prototype.addRoundedRect = function (r, x) { this.parts.push([r, x]); };
+  function DrawContext() { this.canvas = null; }
+  DrawContext.prototype = {
+    get c() {
+      if (!this.canvas) {
+        this.canvas = document.createElement("canvas");
+        this.canvas.width = this.size.width * 3; this.canvas.height = this.size.height * 3;
+        this.canvas.getContext("2d").scale(3, 3);
+      }
+      return this.canvas.getContext("2d");
+    },
+    addPath: function (p) { this.path = p; },
+    trace: function () {
+      var c = this.c; c.beginPath();
+      this.path.parts.forEach(function (p) {
+        var r = p[0], q = p[1], x = r.x, y = r.y, w = r.width, h = r.height;
+        c.moveTo(x + q, y); c.arcTo(x + w, y, x + w, y + h, q); c.arcTo(x + w, y + h, x, y + h, q);
+        c.arcTo(x, y + h, x, y, q); c.arcTo(x, y, x + w, y, q); c.closePath();
+      });
+    },
+    setFillColor: function (v) { this.fill = v.css; }, setStrokeColor: function (v) { this.stroke = v.css; },
+    setLineWidth: function (v) { this.line = v; }, setFont: function (v) { this.font = v; }, setTextColor: function (v) { this.ink = v.css; },
+    fillPath: function () { this.trace(); this.c.fillStyle = this.fill; this.c.fill(); },
+    strokePath: function () { this.trace(); this.c.strokeStyle = this.stroke; this.c.lineWidth = this.line; this.c.stroke(); },
+    fillEllipse: function (r) { var c = this.c; c.beginPath(); c.arc(r.x + r.width / 2, r.y + r.height / 2, r.width / 2, 0, 7); c.fillStyle = this.fill; c.fill(); },
+    drawText: function (s, p) { var c = this.c; c.font = this.font.css; c.fillStyle = this.ink; c.textBaseline = "top"; c.fillText(s, p.x, p.y); },
+    getImage: function () { this.c; return { url: this.canvas.toDataURL() }; }
+  };
+  var files = { "settings.json": JSON.stringify(saved), "ayyam.json": D.files.cache, "hijri.json": D.files.hijri };
+  var name = function (p) { return p.split("/").pop(); };
+  var fm = { documentsDirectory: function () { return "/d"; }, joinPath: function (a, b) { return a + "/" + b; },
+    fileExists: function (p) { return !!files[name(p)] || !/\.json$/.test(p); }, readString: function (p) { return files[name(p)]; },
+    writeString: function (p, s) { files[name(p)] = s; }, createDirectory: noop, remove: noop, listContents: function () { return []; },
+    modificationDate: function () { return new Date(); }, isFileStoredIniCloud: function () { return false; } };
+  var offline = function () { return Promise.reject(new Error("preview")); };
+  var cache = JSON.parse(D.files.cache || "{}"), widget = null;
+  function Timer() { this.schedule = function (f) { this.id = setTimeout(f, this.timeInterval); }; this.invalidate = function () { clearTimeout(this.id); }; }
+  function Request() { this.loadJSON = offline; }
+  var api = {
+    Size: Size, Rect: Rect, Point: Point, Color: Color, Font: Font, ListWidget: ListWidget, Path: Path, DrawContext: DrawContext,
+    Timer: Timer, Request: Request, FileManager: { local: function () { return fm; }, iCloud: function () { throw new Error("off"); } },
+    SFSymbol: { named: function (n) { return D.symbols[n] ? { applyFont: noop, image: { url: D.symbols[n] } } : null; } },
+    Location: { current: function () { return cache.lat == null ? offline() : Promise.resolve({ latitude: cache.lat, longitude: cache.lon }); },
+      reverseGeocode: offline, setAccuracyToBest: noop, setAccuracyToNearestTenMeters: noop, setAccuracyToHundredMeters: noop,
+      setAccuracyToKilometer: noop, setAccuracyToThreeKilometers: noop },
+    Device: { screenSize: function () { return D.screen; }, isUsingDarkAppearance: function () { return D.dark; } },
+    config: { runsInWidget: true, runsInApp: false, widgetFamily: family }, args: { widgetParameter: "" },
+    Script: { setWidget: function (w) { widget = w; }, complete: noop, name: function () { return "Ayyam"; } }
+  };
+  var AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  await AsyncFunction.apply(null, Object.keys(api).concat(D.source)).apply(null, Object.values(api));
+  return widget;
+}
+
+/** Converts the recorded widget tree into DOM elements. */
+function paint(n, parentDir) {
+  var el = document.createElement(n.kind === "image" && !n.tintColor ? "img" : "div"), s = el.style;
+  s.boxSizing = "border-box"; s.flex = "0 1 auto"; s.minWidth = "0";
+  if (n.kind === "spacer") {
+    s.flex = n.len == null ? "1 1 0" : "0 0 " + n.len + "px";
+  } else if (n.kind === "image") {
+    var size = n.imageSize || { width: 12, height: 12 };
+    s.width = size.width + "px"; s.height = size.height + "px"; s.flex = "none"; s.alignSelf = parentDir === "column" ? "flex-start" : "auto";
+    if (n.tintColor) {
+      s.background = n.tintColor.css;
+      s.webkitMask = "url(" + n.image.url + ") center/contain no-repeat";
+    } else el.src = n.image.url;
+  } else if (n.kind === "text" || n.kind === "date") {
+    var tick = function () {
+      var t = Math.floor(Math.abs(Date.now() - n.date) / 1000), h = Math.floor(t / 3600);
+      el.textContent = (h ? h + ":" : "") + ("0" + Math.floor(t / 60) % 60).slice(-2) + ":" + ("0" + t % 60).slice(-2);
+    };
+    if (n.kind === "date") { tick(); (window.pvTimers = window.pvTimers || []).push(setInterval(tick, 1000)); } else el.textContent = n.text;
+    s.font = n.font.css; s.color = n.textColor.css; s.whiteSpace = "nowrap"; s.overflow = "hidden"; s.textAlign = n.align || "left";
+    el.className = "fit"; el.dataset.min = n.minimumScaleFactor || 1;
+    if (n.kind === "date") { s.flex = "1"; el.dataset.date = "1"; }
+  } else {
+    s.display = "flex"; s.flexDirection = n.dir; s.flexShrink = "1";
+    s.alignItems = n.dir === "column" ? "stretch" : n.center ? "center" : "flex-start";
+    s.padding = n.pad.join("px ") + "px"; s.gap = (n.spacing || 0) + "px";
+    if (n.size && n.size.width) { s.width = n.size.width + "px"; s.flex = "none"; }
+    if (n.size && n.size.height) { s.height = n.size.height + "px"; s.flexShrink = "0"; }
+    if (n.backgroundColor) s.backgroundColor = n.backgroundColor.css;
+    if (n.backgroundImage) { s.backgroundImage = "url(" + n.backgroundImage.url + ")"; s.backgroundSize = "100% 100%"; }
+    if (n.cornerRadius) s.borderRadius = n.cornerRadius + "px";
+    n.items.forEach(function (child) { el.appendChild(paint(child, n.dir)); });
+  }
+  return el;
+}
+
+/** Runs inside the WebView. It is serialized with toString, so it must stay self-contained. */
+function settingsApp(D) {
+  var S = D.saved, stack = ["home"], titles = [], root = document.getElementById("app");
+  var tr = function (s) { var p = String(s).split("|"); return p[value("language") === "bn" ? 1 : 0] || p[0]; };
+  var esc = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return "&#" + c.charCodeAt(0) + ";"; }); };
+  function value(path) { return path in S ? S[path] : D.values[path]; }
+  function icon(name, color) { return '<span class="ic" style="background:' + color + '"><img src="' + D.icons[name] + '"></span>'; }
+  function find(path) {
+    for (var k in D.pages) for (var i = 0; i < D.pages[k].length; i++) if (D.pages[k][i][0] === path) return D.pages[k][i];
+  }
+  function control(path, label, type) {
+    var v = value(path), attr = ' data-path="' + path + '"', name = "<span>" + esc(tr(label)) + "</span>";
+    if (!type) return '<label class="row">' + name + '<input type="checkbox" class="sw"' + attr + (v ? " checked" : "") + "></label>";
+    if (type === "color") {
+      var dots = D.colors.map(function (c) {
+        return '<button class="dot' + (c[0] === v ? " on" : "") + '" style="background:' + c[0] + '" data-set="' + path + '" data-v="' + c[0] + '"></button>';
+      }).join("");
+      return '<div class="row col">' + name + '<div class="dots">' + dots + "</div></div>" +
+        '<label class="row"><span>' + esc(tr("Color picker|কালার পিকার")) + '</span><input type="color"' + attr + ' value="' + esc(v || "#0477BF") + '"></label>' +
+        '<label class="row"><span>' + esc(tr("Hex code|হেক্স কোড")) + '</span><input inputmode="text" autocapitalize="off" autocorrect="off" maxlength="7" placeholder="#RRGGBB"' + attr + ' value="' + esc(v || "") + '"></label>';
+    }
+    if (Array.isArray(type) && Array.isArray(type[0])) {
+      if (type.length > 3) return '<label class="row">' + name + "<select" + attr + ">" + type.map(function (o) {
+        return '<option value="' + o[0] + '"' + (o[0] === v ? " selected" : "") + ">" + esc(tr(o[1])) + "</option>";
+      }).join("") + "</select></label>";
+      return '<div class="row col">' + name + '<div class="seg">' + type.map(function (o) {
+        return '<button class="' + (o[0] === v ? "on" : "") + '" data-set="' + path + '" data-v="' + o[0] + '">' + esc(tr(o[1])) + "</button>";
+      }).join("") + "</div></div>";
+    }
+    var mode = Array.isArray(type) ? ' inputmode="text"' : "";
+    return '<label class="row">' + name + "<input" + mode + attr + ' value="' + esc(v == null ? "" : v) + '"></label>';
+  }
+  function card(html) { return html ? '<div class="card">' + html + "</div>" : ""; }
+  function button(action, label, cls) { return '<button class="row act ' + (cls || "") + '" data-act="' + action + '">' + esc(tr(label)) + "</button>"; }
+  function render() {
+    var theme = value("theme");
+    document.documentElement.classList.toggle("dark", theme === "dark" || (theme !== "light" && D.dark));
+    var page = stack[stack.length - 1], links = "", fields = "";
+    D.pages[page].forEach(function (it) {
+      if (it[0].charAt(0) !== "@") { fields += control(it[0], it[1], it[2]); return; }
+      links += '<button class="row link" data-go="' + it[0].slice(1) + '" data-title="' + esc(it[1]) + '">' + icon(it[2], D.tints[it[2]] || "#8e8e93") +
+        "<span>" + esc(tr(it[1])) + '</span><img class="chev" src="' + D.icons["chevron.right"] + '"></button>';
+    });
+    var html = titles.length ? '<button class="back" data-act="back">' + esc(tr("Back|পেছনে")) + "</button>" : "";
+    html += "<h1>" + esc(tr(titles.length ? titles[titles.length - 1] : "Settings|সেটিংস")) + "</h1>";
+    html += card(fields) + card(links);
+    if (page === "dates") html += card('<label class="row"><span>' + esc(tr("Hijri month|হিজরি মাস")) + '</span><input id="hm" placeholder="1448-08"></label>' +
+      '<label class="row"><span>' + esc(tr("Starts on|শুরুর তারিখ")) + '</span><input id="hd" type="date"></label>' + button("month", "Save month start|মাস শুরু সেভ"));
+    if (page === "dates") html += card(Object.keys(S).filter(function (k) { return k.indexOf("hijriStarts.") === 0; }).sort().map(function (k) {
+      return '<button class="row" data-del="' + esc(k) + '"><span>' + esc(k.slice(12) + " · " + S[k]) +
+        '</span><span class="red">' + esc(tr("Delete|মুছুন")) + "</span></button>";
+    }).join(""));
+    if (page === "advanced") html += card('<textarea id="bk" rows="4">' + esc(JSON.stringify(S)) + "</textarea>" +
+      button("restore", "Restore from this text|এই লেখা থেকে ফেরান"));
+    if (page === "colors") html += card(button("autoLight", "Automatic light theme color|লাইট থিমের রং স্বয়ংক্রিয়"));
+    if (page === "home") html += card(button("reset", "Reset everything|সব রিসেট", "red")) +
+      "<p>" + esc(tr("Close this screen to save and preview.|সেভ ও প্রিভিউ দেখতে স্ক্রিনটি বন্ধ করুন।")) + "</p>";
+    root.innerHTML = html;
+    preview(page);
+  }
+  var turn = 0;
+  /** Redraws the live widget preview; older unfinished runs are discarded. */
+  async function preview(size) {
+    var mine = ++turn, stage = document.getElementById("pv");
+    var active = size === "small" || size === "medium" || size === "large";
+    stage.style.display = active ? "block" : "none";
+    if (!active) { stage.innerHTML = ""; return; }
+    try {
+      var w = await runPreview(D, JSON.parse(JSON.stringify(S)), size);
+      if (mine !== turn || !w) return;
+      var dim = { small: [D.sz[3], D.sz[3]], medium: [D.sz[0], D.sz[1]], large: [D.sz[0], D.sz[2]] }[size];
+      if (size !== "small") dim = [dim[0] + value("sizeAdj.width") - D.adj.width, dim[1] + value("sizeAdj.height") - D.adj.height];
+      (window.pvTimers || []).forEach(clearInterval);
+      window.pvTimers = [];
+      var el = paint(w, "row"), scale = Math.min(1, stage.clientWidth / dim[0]);
+      var box = document.createElement("div");
+      box.style.cssText = "margin:0 auto;overflow:hidden;width:" + dim[0] * scale + "px;height:" + dim[1] * scale + "px";
+      el.style.width = dim[0] + "px"; el.style.height = dim[1] + "px"; el.style.borderRadius = "22px";
+      el.style.overflow = "hidden"; el.style.justifyContent = "center"; el.style.alignItems = "center";
+      el.style.transformOrigin = "0 0"; el.style.transform = "scale(" + scale + ")";
+      stage.innerHTML = "";
+      box.appendChild(el);
+      stage.appendChild(box);
+      el.querySelectorAll(".fit").forEach(function (t) {
+        var px = parseFloat(t.style.fontSize), min = px * t.dataset.min;
+        while (t.scrollWidth > t.clientWidth && px > min) t.style.fontSize = (px -= 0.5) + "px";
+        if (t.dataset.date) t.parentNode.querySelectorAll(".fit").forEach(function (x) { x.style.fontSize = t.style.fontSize; });
+      });
+    } catch (err) {
+      stage.textContent = "Preview error: " + err.message;
+    }
+  }
+  function flash(message) {
+    var box = document.createElement("div");
+    box.textContent = message;
+    box.style.cssText = "position:fixed;left:16px;right:16px;bottom:30px;z-index:9;padding:12px;border-radius:10px;background:#ff3b30;color:#fff;text-align:center";
+    document.body.appendChild(box);
+    setTimeout(function () { box.remove(); }, 2500);
+  }
+  /** A confirmed month must be 29 or 30 days from its confirmed neighbours. */
+  function monthFits(key, iso) {
+    var known = {};
+    var name = function (y, m) { return y + "-" + m; };
+    var add = function (k, v) { var q = k.split("-"); known[name(+q[0], +q[1])] = v; };
+    Object.keys(D.starts).forEach(function (k) { add(k, D.starts[k]); });
+    try { var f = JSON.parse(D.files.hijri).starts; Object.keys(f).forEach(function (k) { add(k, f[k]); }); } catch (e) {}
+    Object.keys(S).forEach(function (k) { if (k.indexOf("hijriStarts.") === 0) add(k.slice(12), S[k]); });
+    var q = key.split("-"), y = +q[0], m = +q[1];
+    var prev = known[m === 1 ? name(y - 1, 12) : name(y, m - 1)];
+    var next = known[m === 12 ? name(y + 1, 1) : name(y, m + 1)];
+    var days = function (a, b) { return Math.round((Date.parse(b) - Date.parse(a)) / 86400000); };
+    var fits = function (n) { return n === 29 || n === 30; };
+    if (prev && !fits(days(prev, iso))) return false;
+    if (next && !fits(days(iso, next))) return false;
+    return !!(prev || next) || !D.planned[key] || Math.abs(days(D.planned[key], iso)) <= 2;
+  }
+  root.addEventListener("change", function (e) {
+    var el = e.target, path = el.getAttribute("data-path");
+    if (!path) return;
+    var type = find(path)[2], v = el.type === "checkbox" ? el.checked : el.value;
+    if (type === "color") {
+      if (!/^#?[0-9a-f]{6}$/i.test(v.trim())) return render();
+      v = "#" + v.trim().replace("#", "");
+    } else if (type === "list") v = v.split(/[,\s]+/).filter(function (x) { return /^\d{4}-\d{2}-\d{2}$/.test(x); });
+    else if (Array.isArray(type) && typeof type[0] === "number") {
+      var n = Number(v.replace(/[০-৯]/g, function (c) { return "০১২৩৪৫৬৭৮৯".indexOf(c); }));
+      if (v === "" || !isFinite(n)) { render(); return flash(tr("Enter a number|একটি সংখ্যা দিন")); }
+      v = Math.max(type[0], Math.min(type[1], n));
+    }
+    S[path] = v;
+    render();
+  });
+  root.addEventListener("click", function (e) {
+    var b = e.target.closest("button");
+    if (!b) return;
+    var act = b.getAttribute("data-act");
+    if (b.getAttribute("data-del")) delete S[b.getAttribute("data-del")];
+    else if (b.getAttribute("data-go")) { stack.push(b.getAttribute("data-go")); titles.push(b.getAttribute("data-title")); window.scrollTo(0, 0); }
+    else if (b.getAttribute("data-set")) S[b.getAttribute("data-set")] = b.getAttribute("data-v");
+    else if (act === "back") { stack.pop(); titles.pop(); }
+    else if (act === "autoLight") delete S.accentLight;
+    else if (act === "reset") {
+      if (b.className.indexOf("sure") < 0) { b.className += " sure"; b.textContent = tr("Tap again to reset|রিসেট করতে আবার ট্যাপ করুন"); return; }
+      S = {};
+    } else if (act === "month") {
+      var m = document.getElementById("hm").value.trim(), d = document.getElementById("hd").value;
+      if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(m) || !d) { b.textContent = tr("Check the month and date|মাস ও তারিখ ঠিক করুন"); return; }
+      if (!monthFits(m, d)) return flash(tr("This date does not fit the months around it|আশেপাশের মাসের সাথে তারিখটি মেলে না"));
+      S["hijriStarts." + m] = d;
+    } else if (act === "restore") {
+      try { var o = JSON.parse(document.getElementById("bk").value); if (o && typeof o === "object" && !Array.isArray(o)) S = o; } catch (err) { return flash(tr("This text is not valid|লেখাটি সঠিক নয়")); }
+    }
+    render();
+  });
+  window.getSettings = function () {
+    if (document.activeElement) document.activeElement.blur();
+    return JSON.stringify({ saved: S });
+  };
+  render();
+}
+
+const SET_CSS = `
+:root{color-scheme:light;--bg:#f2f2f7;--card:#fff;--text:#000;--sub:#6c6c70;--line:#d1d1d6;--field:#e9e9eb}
+:root.dark{color-scheme:dark;--bg:#000;--card:#1c1c1e;--text:#fff;--sub:#98989f;--line:#38383a;--field:#2c2c2e}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;width:100%;overflow-x:hidden;padding:12px 16px 40px;background:var(--bg);color:var(--text);font:17px -apple-system}
+h1{font-size:32px;margin:8px 4px 16px}p{color:var(--sub);font-size:13px;text-align:center}
+.card{background:var(--card);border-radius:12px;overflow:hidden;margin-bottom:20px}
+.row{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;min-height:48px;padding:9px 14px;margin:0;border:0;background:none;color:inherit;font:inherit;text-align:left}
+.row+.row,textarea+.row{border-top:.5px solid var(--line)}
+.col{flex-direction:column;align-items:stretch}
+button:active{opacity:.5}
+.link span:nth-child(2){flex:1}
+.ic{display:flex;align-items:center;justify-content:center;width:30px;height:30px;border-radius:7px}
+.ic img{max-width:20px;max-height:20px;filter:brightness(0) invert(1)}
+.chev{height:13px;filter:invert(55%)}
+.sw{-webkit-appearance:none;flex:none;position:relative;width:51px;height:31px;border-radius:16px;background:var(--field);margin:0;transition:.2s}
+.sw:after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;box-shadow:0 2px 4px #0004;transition:.2s}
+.sw:checked{background:#34c759}.sw:checked:after{left:22px}
+.seg{display:flex;background:var(--field);border-radius:9px;padding:2px}
+.seg button{flex:1;border:0;border-radius:7px;background:none;color:inherit;font-size:14px;padding:7px 4px}
+.seg button.on{background:var(--card);font-weight:600;box-shadow:0 1px 4px #0003}
+.dots{display:flex;justify-content:space-between;align-items:center}
+.dot{width:32px;height:32px;border-radius:50%;border:0;padding:0}
+.dot.on{box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--text)}
+input[type=color]{width:52px;height:32px;border:0;padding:0;background:none}
+input:not([type]),input[type=date],input[inputmode],select{border:0;background:var(--field);color:inherit;font:16px -apple-system;border-radius:8px;padding:6px 10px;max-width:50%;text-align:right}
+textarea{width:100%;border:0;padding:12px;background:none;color:inherit;font:12px ui-monospace}
+.act{justify-content:center;color:#007aff}.red{color:#ff3b30}
+#pv{position:sticky;top:0;z-index:2;display:none;width:100%;overflow:hidden;padding:6px 0 14px;background:var(--bg)}
+.back{border:0;background:none;color:#007aff;font:inherit;padding:4px 0}
+#nav{position:sticky;top:0;z-index:5;margin:-12px -16px 0;padding:6px 8px;background:var(--bg);border-bottom:.5px solid var(--line)}
+#nav button{display:flex;align-items:center;gap:4px;min-height:40px;padding:0 10px;border:0;background:none;color:#007aff;font:17px -apple-system}
+#nav i{width:11px;height:11px;border-left:2.5px solid;border-bottom:2.5px solid;transform:rotate(45deg)}
+#app .back{display:none}
+body.sub #pv{top:53px}
+.link:active{background:var(--field);opacity:1}
+#app.fwd{animation:fwd .25s ease-out}#app.bwd{animation:bwd .25s ease-out}
+@keyframes fwd{from{transform:translateX(40px);opacity:0}}
+@keyframes bwd{from{transform:translateX(-40px);opacity:0}}
+@media(prefers-reduced-motion:reduce){#app{animation:none!important}}
+
+`;
+
+const SET_TINTS = {
+  "square.fill": "#007aff", "rectangle.fill": "#5856d6", "square.grid.2x2.fill": "#af52de", "moon.stars.fill": "#34c759",
+  "sun.max.fill": "#ff9500", "bell.fill": "#ff3b30", "calendar": "#ff2d55", "eye.fill": "#007aff", "clock.fill": "#ff9500",
+  "paintbrush.fill": "#af52de", "mappin.and.ellipse": "#34c759", "slider.horizontal.3": "#5856d6"
+};
+
+/** Presents the settings screen and saves the changes when it is closed. */
+async function showSettings() {
+  if (!SET_OK) {
+    const a = new Alert();
+    a.title = tr("Settings could not be read|সেটিংস পড়া যায়নি");
+    a.message = tr("Check iCloud and try again, or reset the settings.|iCloud দেখে আবার চেষ্টা করুন, অথবা সেটিংস রিসেট করুন।");
+    a.addDestructiveAction(tr("Reset settings|সেটিংস রিসেট"));
+    a.addCancelAction(tr("Cancel|বাতিল"));
+    if (await a.presentAlert() !== 0) return;
+    try {
+      const backup = setFile + ".bak";
+      if (setFm.fileExists(backup)) setFm.remove(backup);
+      setFm.copy(setFile, backup);
+    } catch (e) { return; } // keep the original file if it cannot be backed up
+    SET_OK = true;
+  }
+  const icons = {}, values = {};
+  const loadIcon = name => {
+    const symbol = SFSymbol.named(name) || SFSymbol.named("circle");
+    symbol.applyFont(Font.semiboldSystemFont(40));
+    icons[name] = "data:image/png;base64," + Data.fromPNG(symbol.image).toBase64String();
+  };
+  loadIcon("chevron.right");
+  Object.keys(setPages).forEach(key => setPages[key].forEach(([path, label, type]) => {
+    if (path[0] === "@") loadIcon(type);
+    else values[path] = JSON.parse(JSON.stringify(setDefaultOf(path)));
+  }));
+  // Pre-render every SF Symbol named in this script so the preview can tint them
+  const local = FileManager.local(), docs = local.documentsDirectory();
+  const source = (module.filename.includes("Mobile Documents") ? FileManager.iCloud() : local).readString(module.filename);
+  (source.match(/"[a-z]+(\.[a-z0-9]+)*"/g) || []).forEach(quoted => {
+    const name = quoted.slice(1, -1);
+    if (!icons[name] && SFSymbol.named(name)) loadIcon(name);
+  });
+  const read = (fm, path) => (fm.fileExists(path) ? fm.readString(path) : "");
+  const screen = Device.screenSize(), short = Math.min(screen.width, screen.height);
+  const data = {
+    starts: setDefaults.hijriStarts, planned: CONFIG.hijriPlanned,
+    adj: { width: CONFIG.sizeAdj.width, height: CONFIG.sizeAdj.height },
+    pages: setPages, values: values, saved: SAVED, colors: setColors, icons: icons, symbols: icons, tints: SET_TINTS,
+    source: source, dark: Device.isUsingDarkAppearance(), screen: { width: screen.width, height: screen.height },
+    sz: previewSizes(short, Math.max(screen.width, screen.height)),
+    files: { cache: read(local, local.joinPath(docs, "cache/ayyam.json")), hijri: read(setFm, setFm.joinPath(setDir, "hijri.json")) }
+  };
+  const theme = SAVED.theme || CONFIG.theme;
+  const dark = theme === "dark" || (theme !== "light" && Device.isUsingDarkAppearance());
+  const html = '<!DOCTYPE html><html class="' + (dark ? "dark" : "") + '"><head><meta charset="utf-8">' +
+    '<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1"><style>' + SET_CSS +
+    '</style></head><body><div id="pv"></div><div id="app"></div><script>' + runPreview.toString() + paint.toString() + '(' + settingsApp.toString() + ")(" +
+    JSON.stringify(data).replace(/</g, "\\u003c") + ")</script><script>(" + navExtras.toString() + ")()</script></body></html>";
+  const view = new WebView();
+  await view.loadHTML(html);
+  await view.present(true);
+  const result = JSON.parse(await view.evaluateJavaScript("getSettings()"));
+  SAVED = result.saved;
+  setApplyAll();
+  setWrite();
+}
+/** Widget dimensions [width, medium height, large height, small side] for the preview frame. */
+function previewSizes(w, h) {
+  const table = { "320x568": [292, 141, 311, 141], "375x667": [321, 148, 324, 148], "414x736": [348, 157, 357, 159],
+    "360x780": [329, 155, 345, 155], "375x812": [329, 155, 345, 155], "390x844": [338, 158, 354, 158], "393x852": [338, 158, 354, 158],
+    "402x874": [338, 158, 354, 158], "414x896": [360, 169, 379, 169] };
+  const size = (table[w + "x" + h] || [364, 170, 382, 170]).slice();
+  size[0] += CONFIG.sizeAdj.width; size[1] += CONFIG.sizeAdj.height; size[2] += CONFIG.sizeAdj.height;
+  return size;
+}
+const setDefaultOf = path => {
+  const v = path.split(".").reduce((o, k) => (o == null ? o : o[k]), setDefaults);
+  return v === undefined ? null : v;
+};
+
+// ── AYYAM-NOTIFY: settings ─────────────────────────────────
+CONFIG.notify = {
+  enabled: false, daysAhead: 7, sound: "default",
+  start: { fajr: true, dhuhr: true, asr: true, maghrib: true, isha: true },
+  before: { fajr: false, dhuhr: false, asr: false, maghrib: false, isha: false }, beforeMin: 15,
+  ending: { fajr: false, dhuhr: false, asr: false, maghrib: false, isha: false }, endingMin: 20,
+  jumuah: false, jumuahMin: 45, kahf: false, kahfHour: 9,
+  nafl: { ishraq: false, chasht: false, awwabin: false, tahajjud: false },
+  forbid: { sunrise: false, noon: false, sunset: false, ended: false },
+  sunriseAt: false,
+  sehriWake: false, sehriWakeMin: 60, sehriEnd: false, sehriEndMin: 10, iftar: false, iftarBefore: false, iftarMin: 10,
+  fastEve: false, fastEveHour: 21,
+  events: false, eventHour: 18, qadr: false, moon: false, newMonth: false,
+  summary: false, summaryHour: 7, rain: false, update: false, location: false,
+  quiet: false, quietFrom: 23, quietTo: 5
+};
+CONFIG.notify.quietUrgent = true;
+setDefaults.notify = JSON.parse(JSON.stringify(CONFIG.notify));
+
+const nItem = (key, label, type) => ["notify." + key, label, type];
+const nFive = (group) => ["fajr|ফজর", "dhuhr|যোহর", "asr|আসর", "maghrib|মাগরিব", "isha|এশা"].map(s => {
+  const [k, bn] = s.split("|");
+  return nItem(group + "." + k, k[0].toUpperCase() + k.slice(1) + "|" + bn);
+});
+setPages.home.splice(setPages.home.findIndex(i => i[0] === "@worship"), 0,
+  ["@notify", "Notifications|নোটিফিকেশন", "bell.badge.fill"]);
+Object.assign(setPages, {
+  notify: [nItem("enabled", "Allow notifications|নোটিফিকেশন চালু"),
+    ["@nStart", "Prayer start|ওয়াক্ত শুরু", "clock.fill"], ["@nBefore", "Before prayer|ওয়াক্তের আগে", "alarm.fill"],
+    ["@nEnding", "Prayer ending|ওয়াক্ত শেষ হওয়ার আগে", "hourglass"], ["@nFriday", "Friday|শুক্রবার", "calendar"],
+    ["@nNafl", "Nafl and forbidden times|নফল ও নিষিদ্ধ সময়", "sparkles"], ["@nFast", "Sehri, Iftar and fasting|সেহরি, ইফতার ও রোজা", "moon.stars.fill"],
+    ["@nDays", "Special days and moon|বিশেষ দিন ও চাঁদ", "star.fill"], ["@nInfo", "Daily and system|দৈনিক ও অন্যান্য", "info.circle.fill"],
+    ["@nDelivery", "Sound and quiet hours|শব্দ ও নীরব সময়", "speaker.wave.2.fill"]],
+  nStart: nFive("start"),
+  nBefore: [...nFive("before"), nItem("beforeMin", "Minutes before|কত মিনিট আগে", [1, 90])],
+  nEnding: [...nFive("ending"), nItem("endingMin", "Minutes before end|শেষের কত মিনিট আগে", [1, 90])],
+  nFriday: [nItem("jumuah", "Jumu'ah preparation|জুমার প্রস্তুতি"), nItem("jumuahMin", "Minutes before|কত মিনিট আগে", [5, 180]),
+    nItem("kahf", "Surah Al-Kahf|সূরা কাহফ"), nItem("kahfHour", "Reminder hour (0-23)|কয়টায় (0-23)", [0, 23])],
+  nNafl: [nItem("nafl.ishraq", "Ishraq|ইশরাক"), nItem("nafl.chasht", "Chasht|চাশত"), nItem("nafl.awwabin", "Awwabin|আওয়াবিন"),
+    nItem("nafl.tahajjud", "Tahajjud|তাহাজ্জুদ"), nItem("sunriseAt", "Sunrise|সূর্যোদয়"),
+    nItem("forbid.sunrise", "Forbidden at sunrise|সূর্যোদয়ের নিষিদ্ধ সময়"), nItem("forbid.noon", "Forbidden at noon|দুপুরের নিষিদ্ধ সময়"),
+    nItem("forbid.sunset", "Forbidden at sunset|সূর্যাস্তের নিষিদ্ধ সময়"), nItem("forbid.ended", "When forbidden time ends|নিষিদ্ধ সময় শেষ হলে")],
+  nFast: [nItem("sehriWake", "Wake for Sehri|সেহরিতে ওঠা"), nItem("sehriWakeMin", "Minutes before Fajr|ফজরের কত মিনিট আগে", [15, 180]),
+    nItem("sehriEnd", "Sehri ending|সেহরি শেষ হচ্ছে"), nItem("sehriEndMin", "Minutes before|কত মিনিট আগে", [1, 60]),
+    nItem("iftarBefore", "Before Iftar|ইফতারের আগে"), nItem("iftarMin", "Minutes before|কত মিনিট আগে", [1, 60]),
+    nItem("iftar", "Iftar time|ইফতারের সময়"), nItem("fastEve", "Sunnah fast, evening before|আগের রাতে রোজার রিমাইন্ডার"),
+    nItem("fastEveHour", "Reminder hour (0-23)|কয়টায় (0-23)", [12, 23]), ["@reminder", "Which fasts|কোন কোন রোজা", "bell.fill"]],
+  nDays: [nItem("events", "Special days, day before|বিশেষ দিনের আগের দিন"), nItem("eventHour", "Reminder hour (0-23)|কয়টায় (0-23)", [0, 23]),
+    ["@events", "Which days|কোন কোন দিন", "calendar"], nItem("qadr", "Odd nights of late Ramadan|রমজানের শেষ দশকের বেজোড় রাত"),
+    nItem("moon", "Moon sighting evening|চাঁদ দেখার সন্ধ্যা"), nItem("newMonth", "New Hijri month|নতুন হিজরি মাস")],
+  nInfo: [nItem("summary", "Daily prayer summary|দিনের নামাজের সময়সূচি"), nItem("summaryHour", "Summary hour (0-23)|কয়টায় (0-23)", [0, 23]),
+    nItem("rain", "Rain and storm alert|বৃষ্টি ও ঝড়ের সতর্কতা"), nItem("update", "New version|নতুন ভার্সন"),
+    nItem("location", "Location not updating|লোকেশন আপডেট না হলে")],
+  nDelivery: [nItem("sound", "Sound|শব্দ", [["default", "Default|ডিফল্ট"], ["accent", "Accent|অ্যাকসেন্ট"], ["event", "Event|ইভেন্ট"], ["complete", "Complete|কমপ্লিট"], ["none", "Silent|নীরব"]]),
+    nItem("quiet", "Quiet hours|নীরব সময়"), nItem("quietUrgent", "Still allow Fajr, Sehri, Iftar and night alerts|ফজর, সেহরি, ইফতার ও রাতের সতর্কতা চালু রাখুন"), nItem("quietFrom", "From hour (0-23)|শুরু (0-23)", [0, 23]),
+    nItem("quietTo", "To hour (0-23)|শেষ (0-23)", [0, 23]), nItem("daysAhead", "Days to schedule|কত দিনের শিডিউল", [1, 14])]
+});
+["bell.badge.fill", "alarm.fill", "hourglass", "sparkles", "star.fill", "info.circle.fill", "speaker.wave.2.fill"]
+  .forEach(n => { SET_TINTS[n] = "#ff9500"; });
+
+// ── AYYAM-NOTIFY: scheduling ───────────────────────────────
+const NOTE_PREFIX = "ayyam.";
+const NOTE_LIMIT = 60; // iOS keeps at most 64 pending notifications per app
+
+/** Builds every upcoming notification the user has switched on, soonest first. */
+function buildNotifications(N) {
+  const say = (en, bn) => (LANG === "bn" ? bn : en);
+  const list = [];
+  const quiet = h => N.quietFrom > N.quietTo ? h >= N.quietFrom || h < N.quietTo : h >= N.quietFrom && h < N.quietTo;
+  const add = (id, time, title, body, urgent) => {
+    if (!time || time.getTime() <= Date.now() + 5000) return;
+    if (N.quiet && !(urgent && N.quietUrgent) && quiet(time.getHours())) return;
+    list.push({ id: NOTE_PREFIX + id, time: time, title: title, body: body || "" });
+  };
+  const atHour = (day, h) => new Date(day.getFullYear(), day.getMonth(), day.getDate(), h);
+  const dayAt = i => new Date(year, now.getMonth(), now.getDate() + i);
+
+  for (let i = -1; i < N.daysAhead; i++) {
+    const day = dayAt(i), d = dayEvents(day), next = dayEvents(dayAt(i + 1));
+    const key = dayKey(day), friday = day.getDay() === 5;
+    const night = next[0].t - d[6].t;
+    const lastThird = new Date(d[6].t.getTime() + night * 2 / 3);
+    const ishaEnd = new Date(Math.min(lastThird.getTime(), Math.max(d[7].t.getTime() + 60000, d[6].t.getTime() + night * ISHA_FRAC)));
+    const prayers = [["fajr", d[0].t, d[1].t], ["dhuhr", d[3].t, d[4].t], ["asr", d[4].t, d[6].t],
+      ["maghrib", d[6].t, d[7].t], ["isha", d[7].t, ishaEnd]];
+
+    prayers.forEach(([k, s, e]) => {
+      const name = waqtName(k, s), urgent = k === "fajr";
+      const span = `${fmtTime(s)} – ${fmtTime(e)}`;
+      if (N.start[k]) add(`${key}.start.${k}`, s, say(`${name} has started`, `${name} শুরু হয়েছে`), span, urgent);
+      if (N.before[k]) add(`${key}.before.${k}`, addMin(s, -N.beforeMin),
+        say(`${name} in ${N.beforeMin} min`, `${num(N.beforeMin)} মিনিট পরে ${name}`), span, urgent);
+      if (N.ending[k]) add(`${key}.ending.${k}`, addMin(e, -N.endingMin),
+        say(`${name} ends in ${N.endingMin} min`, `${name} শেষ হতে ${num(N.endingMin)} মিনিট`), say("Ends ", "শেষ ") + fmtTime(e), urgent);
+    });
+
+    if (friday && N.jumuah) add(`${key}.jumuah`, addMin(d[3].t, -N.jumuahMin), say("Prepare for Jumu'ah", "জুমার প্রস্তুতি নিন"), fmtTime(d[3].t));
+    if (friday && N.kahf) add(`${key}.kahf`, atHour(day, N.kahfHour), say("Surah Al-Kahf", "সূরা কাহফ"), say("It is Friday.", "আজ শুক্রবার।"));
+
+    const nw = naflOf(d);
+    const nafl = { ishraq: nw.ishraq.s, chasht: nw.chasht.s, awwabin: nw.awwabin.s, tahajjud: lastThird };
+    Object.keys(nafl).forEach(k => {
+      if (N.nafl[k]) add(`${key}.nafl.${k}`, nafl[k], say(`${L[k]} time`, `${L[k]}-এর সময়`), fmtTime(nafl[k]), k === "tahajjud");
+    });
+    if (N.sunriseAt) add(`${key}.sunrise`, d[1].t, L.sunrise, fmtTime(d[1].t));
+
+    [["sunrise", addMin(d[1].t, FB.sunriseFrom), addMin(d[1].t, FB.sunriseTo)],
+      ["noon", addMin(d[2].t, FB.noonFrom), addMin(d[2].t, FB.noonTo)],
+      ["sunset", addMin(d[5].t, FB.sunsetFrom), d[6].t]].forEach(([k, s, e]) => {
+      if (!N.forbid[k]) return;
+      add(`${key}.forbid.${k}`, s, say("Forbidden time started", "নিষিদ্ধ সময় শুরু"), `${L[k]} · ${fmtTime(s)} – ${fmtTime(e)}`);
+      // Sunset ends at Maghrib, which has its own notification.
+      if (N.forbid.ended && k !== "sunset") add(`${key}.free.${k}`, e, say("Forbidden time is over", "নিষিদ্ধ সময় শেষ"), fmtTime(e));
+    });
+
+    if (fastKind(day)) {
+      const fajr = d[0].t, maghrib = d[6].t;
+      if (N.sehriWake) add(`${key}.wake`, addMin(fajr, -N.sehriWakeMin), say("Time for Sehri", "সেহরির সময়"), `${L.sehriEnd} ${fmtTime(fajr)}`, true);
+      if (N.sehriEnd) add(`${key}.sehri`, addMin(fajr, -N.sehriEndMin), say("Sehri is ending", "সেহরি শেষ হচ্ছে"), fmtTime(fajr), true);
+      if (N.iftarBefore) add(`${key}.preiftar`, addMin(maghrib, -N.iftarMin),
+        say(`Iftar in ${N.iftarMin} min`, `ইফতার ${num(N.iftarMin)} মিনিট পরে`), fmtTime(maghrib));
+      if (N.iftar) add(`${key}.iftar`, maghrib, say("Iftar time", "ইফতারের সময়"), fmtTime(maghrib), true);
+    }
+
+    const tomorrow = dayAt(i + 1);
+    const sunnah = sunnahKind(tomorrow);
+    if (N.fastEve && sunnah) add(`${key}.eve`, atHour(day, N.fastEveHour), say("Fast tomorrow", "আগামীকাল রোজা"), L.rem[sunnah]);
+
+    const h = hijriOf(day), ht = hijriOf(tomorrow);
+    if (N.events && ht) EVT.forEach(ev => {
+      if (!(CONFIG.events || {})[ev.k] || ht.m !== ev.m || ht.d !== ev.d) return;
+      // Night events begin at Maghrib on the evening before their civil date.
+      const when = ev.night ? say("tonight", "আজ রাতে") : say("tomorrow", "আগামীকাল");
+      add(`${key}.event.${ev.k}`, atHour(day, N.eventHour), `${L.ev[ev.k]} · ${when}`, hijriStr(ht, false, true));
+    });
+    const evening = hijriOf(day, 1);
+    if (N.qadr && evening && evening.m === 9 && evening.d >= 21 && evening.d % 2 === 1)
+      add(`${key}.qadr`, d[7].t, say("Odd night of Ramadan", "রমজানের বেজোড় রাত"), hijriStr(evening, false, false), true);
+    if (N.moon && h && h.d === 29 && OVR[`${hNext(h.y, h.m).y}-${hNext(h.y, h.m).m}`] == null) add(`${key}.moon`, addMin(d[6].t, 5), L.moonSight,
+      say("Open Ayyam to confirm the sighting.", "নিশ্চিত করতে Ayyam খুলুন।"), true);
+    if (N.newMonth && h && h.d === 1) add(`${key}.month`, atHour(day, 9), say("New Hijri month", "নতুন হিজরি মাস"), hijriStr(h, false, true));
+    if (N.summary) add(`${key}.summary`, atHour(day, N.summaryHour), fmtDate(day) + (h ? " · " + hijriStr(h, false, false) : ""),
+      prayers.map(([k, s]) => `${waqtName(k, s)} ${fmtTime(s)}`).join(", "));
+  }
+
+  // Alerts about the current state are sent at once, at most once per period.
+  const soon = new Date(Date.now() + 10000);
+  const stamp = Math.floor(Date.now() / (6 * 3600000));
+  if (N.rain && wx && wx.code >= 61) add(`now.rain.${stamp}`, soon, ([71, 73, 75, 77, 85, 86].includes(wx.code) ? say("Snow nearby", "তুষারপাত হতে পারে") : say("Rain or storm nearby", "বৃষ্টি বা ঝড় হতে পারে")), place);
+  if (N.update && UPDATE) add(`now.update.${UPDATE.v}`, soon, L.upd.title, L.upd.msg(UPDATE.v, VERSION));
+  if (N.location && starLoc) add(`now.location.${dayKey(today0)}`, soon, say("Location is out of date", "লোকেশন পুরনো"),
+    say("Open Ayyam to refresh it.", "রিফ্রেশ করতে Ayyam খুলুন।"));
+
+  return list.sort((a, b) => a.time - b.time);
+}
+
+/** Makes the pending iOS notifications match the current settings. */
+async function syncNotifications() {
+  if (typeof Notification === "undefined" || !SET_OK) return; // settings preview has no Notification API
+  // Widgets with a parameter may calculate differently, so they never reschedule.
+  if (config.runsInWidget && args.widgetParameter && Date.now() - (C.nPlain || 0) < 12 * 3600000) return;
+  try {
+    const N = CONFIG.notify;
+    let list = N.enabled ? buildNotifications(N) : [];
+    // Remember immediate alerts so they are not repeated.
+    const sent = (C.nSent || []).slice(-30);
+    list = list.filter(x => !(x.id.startsWith(NOTE_PREFIX + "now.") && sent.includes(x.id)));
+    if (list.length > NOTE_LIMIT) {
+      list = list.slice(0, NOTE_LIMIT - 1);
+      list.push({ id: NOTE_PREFIX + "more", time: addMin(list[list.length - 1].time, 1),
+        title: LANG === "bn" ? "নোটিফিকেশনের শিডিউল শেষ" : "Notification schedule ended",
+        body: LANG === "bn" ? "নতুন শিডিউলের জন্য Ayyam খুলুন।" : "Open Ayyam to schedule more." });
+    }
+    const sig = JSON.stringify([N.sound, list.filter(x => !x.id.includes(".now.")).map(x => [x.id, Math.floor(x.time / 60000), x.title, x.body])]);
+    const hasAlert = list.some(x => x.id.includes(".now."));
+    if (!APP_RUN && !hasAlert && C.nSig === sig && Date.now() - (C.nTs || 0) < 6 * 3600000) return;
+
+    const ids = list.map(x => x.id);
+    const pending = await Notification.allPending();
+    const stale = pending.map(p => p.identifier).filter(id => id.startsWith(NOTE_PREFIX) && !ids.includes(id));
+    if (stale.length) await Notification.removePending(stale);
+
+    for (const x of list) {
+      const n = new Notification();
+      n.identifier = x.id;
+      n.threadIdentifier = "ayyam";
+      n.title = x.title;
+      n.body = x.body;
+      if (N.sound !== "none") n.sound = N.sound;
+      n.openURL = URLScheme.forRunningScript();
+      n.setTriggerDate(x.time);
+      await n.schedule();
+    }
+    updateCache(d => {
+      d.nSig = sig;
+      d.nTs = Date.now();
+      d.nUntil = list.length ? list[list.length - 1].time.getTime() : 0;
+      if (!args.widgetParameter) d.nPlain = Date.now();
+      d.nSent = sent.concat(ids.filter(id => id.includes(".now.")));
+    });
+  } catch (e) {
+    console.error("Ayyam notifications: " + e);
+    if (APP_RUN) { const a = new Alert(); a.title = "Notify error"; a.message = String(e); await a.presentAlert(); }
+  }
+}
+
+setApplyAll();
+if (config.runsInApp) {
+  const choice = await setPick("Ayyam", [tr("Preview|প্রিভিউ"), tr("Timetable|টাইমটেবিল"), tr("Settings|সেটিংস"), tr("Backup|ব্যাকআপ")]);
+  if (choice === -1) CONFIG.tapAction = "none";
+  if (choice === 1) CONFIG.tapAction = "table";
+  if (choice === 3) { await backupMenu(); CONFIG.tapAction = "none"; }
+  if (choice === 2) { await showSettings(); CONFIG.tapAction = "none"; }
+}
+
+const VERSION = "1.1.0";
 const ADJ = CONFIG.adj, FB = CONFIG.forbidden, WARN = CONFIG.warnMinutes;
 const DL = CONFIG.defaultLocation;
 const FASTCFG = CONFIG.fasting || {};
@@ -155,13 +903,13 @@ let FORCE_FAST = false;
   else if (/^fast$/i.test(t)) FORCE_FAST = true;
   else if (/^#?[0-9a-f]{6}$/i.test(t)) { ACCENT_HEX = t[0] === "#" ? t : "#" + t; ACCENT_LIGHT = null; }
   else if (/^[cf]$/i.test(t)) UNIT = t.toUpperCase();
-  else if (/^[+-]?\d$/.test(t)) HIJRI_OFFSET = parseInt(t);
+  else if (/^[+-]?[0-2]$/.test(t)) HIJRI_OFFSET = parseInt(t);
   else if (/^ds[+-]?\d+(\.\d+)?$/i.test(t)) DIST_SEHRI = parseFloat(t.slice(2));
   else if (/^di[+-]?\d+(\.\d+)?$/i.test(t)) DIST_IFTAR = parseFloat(t.slice(2));
   else if (/^isha\d*\.?\d+$/i.test(t)) ISHA_FRAC = Math.max(0.3, Math.min(2 / 3, parseFloat(t.slice(4))));
 });
 const ASR_FACTOR = ASR_METHOD === "hanafi" ? 2 : 1;
-const LIVE = LANG === "en" || BN_CD === "live";
+const LIVE = BN_CD === "live";
 
 function shade(hex, k) {
   const h = hex.replace("#", "");
@@ -193,7 +941,7 @@ const STR = {
            shawwal: "Shawwal fast", custom: "Planned fast", mon: "Monday fast", thu: "Thursday fast" },
     dayLeft: "Day left",
     mq: { title: "Moon sighting",
-          ask: (nm, plan) => `${nm}: was the new moon sighted this evening?\nIFB plan: ${plan}`,
+          ask: (nm, plan) => `${nm}: was the new moon sighted on the evening of the 29th?\nIFB plan: ${plan}`,
           yes: d => `Sighted · starts ${d}`, no: d => `Not sighted · starts ${d}`, later: "Later" },
     daysLeft: n => `${n} days left`,
     upd: { title: "Update available", msg: (n, c) => `Ayyam ${n} is available (you have ${c}).`, open: "Open release page", later: "Later" },
@@ -230,7 +978,7 @@ const STR = {
            shawwal: "শাওয়ালের রোজা", custom: "নির্ধারিত রোজা", mon: "সোমবারের রোজা", thu: "বৃহস্পতিবারের রোজা" },
     dayLeft: "আজ বাকি",
     mq: { title: "চাঁদ দেখা",
-          ask: (nm, plan) => `${nm}: আজ সন্ধ্যায় কি চাঁদ দেখা গেছে?\nIFB-র সম্ভাব্য শুরু: ${plan}`,
+          ask: (nm, plan) => `${nm}: ২৯ তারিখ সন্ধ্যায় কি চাঁদ দেখা গেছে?\nIFB-র সম্ভাব্য শুরু: ${plan}`,
           yes: d => `দেখা গেছে · শুরু ${d}`, no: d => `দেখা যায়নি · শুরু ${d}`, later: "পরে" },
     daysLeft: n => `${num(n)} দিন বাকি`,
     upd: { title: "নতুন ভার্সন পাওয়া যাচ্ছে", msg: (n, c) => `Ayyam ${n} পাওয়া যাচ্ছে (আপনার ভার্সন ${c})।`, open: "রিলিজ পেজ খুলুন", later: "পরে" },
@@ -269,13 +1017,14 @@ try {
   const f = FileManager.iCloud();
   if (f.fileExists(f.documentsDirectory())) { hfm = f; ICLOUD = true; }
 } catch (e) { /* iCloud off */ }
-const CONFIG_DIR = hfm.joinPath(hfm.documentsDirectory(), "config");
+const CONFIG_DIR = hfm.joinPath(hfm.documentsDirectory(), "config.ayyam");
 const hijriPath = hfm.joinPath(CONFIG_DIR, "hijri.json");
 
 function prepareCache() {
   try {
     if (!LOCAL_FM.fileExists(CACHE_DIR)) LOCAL_FM.createDirectory(CACHE_DIR, true);
     LOCAL_FM.listContents(CACHE_DIR).forEach(n => {
+      if (n === "ayyam.json") return; // holds the last known location
       const p = LOCAL_FM.joinPath(CACHE_DIR, n);
       const m = LOCAL_FM.modificationDate(p);
       if (!m || Date.now() - m.getTime() > CACHE_MAX_MS) LOCAL_FM.remove(p);
@@ -292,6 +1041,7 @@ function loadCache() {
   return { v: CACHE_V };
 }
 async function pullHijri() {
+  try { await migrate(hfm, ICLOUD, "hijri.json"); } catch (e) {}
   try {
     if (ICLOUD && hfm.fileExists(hijriPath) && hfm.isFileStoredIniCloud(hijriPath) && !hfm.isFileDownloaded(hijriPath)) {
       await withTimeout(hfm.downloadFileFromiCloud(hijriPath), 8000, "iCloud");
@@ -375,7 +1125,7 @@ async function fetchWeather(lat, lon) {
   return { t: t, code: code, hi: hi, lo: lo };
 }
 
-// New location fix → weather for exactly that fix → both saved together (or neither).
+// Weather for exactly that fix → both saved together (or neither).
 async function refreshCycle() {
   let t = Date.now();
   let waited = 0;
@@ -403,7 +1153,9 @@ async function refreshCycle() {
         cLat = fix.latitude; cLon = fix.longitude;
       }
       useLat = cLat; useLon = cLon;
-    } else if (!haveBase) {
+    } else if (haveBase) {
+      useLat = C.lat; useLon = C.lon;
+    } else {
       useLat = DL.lat; useLon = DL.lon;
     }
     if (CONFIG.showWeather && useLat != null) {
@@ -414,27 +1166,18 @@ async function refreshCycle() {
   }
 
   const weatherOk = !CONFIG.showWeather || !!wxNew;
-  const farMove = fix && haveBase && distKm(C.lat, C.lon, cLat, cLon) > FAR_KM;
   const t2 = Date.now();
   updateCache(d => {
     d.cycLock = 0;
     d.locErr = errLoc;
     d.wxErr = errWx;
-    if (fix && weatherOk) {
+    if (fix) {
       d.lat = cLat; d.lon = cLon;
       d.locTs = t2;
       d.locAcc = isFinite(fix.horizontalAccuracy) ? fix.horizontalAccuracy : null;
-      if (wxNew) { d.wx = wxNew; d.wxTs = t2; d.wxLat = cLat; d.wxLon = cLon; }
-      d.cycTs = t2;
-    } else if (fix && (!haveBase || farMove)) {
-      d.lat = cLat; d.lon = cLon;
-      d.locTs = t2;
-      d.locAcc = isFinite(fix.horizontalAccuracy) ? fix.horizontalAccuracy : null;
-    } else if (!fix && !haveBase && wxNew) {
-      d.wx = wxNew; d.wxTs = t2; d.wxLat = useLat; d.wxLon = useLon;
-    } else if (fix && !weatherOk) {
-      d.locErr = "weather failed · kept the previous position";
     }
+    if (wxNew) { d.wx = wxNew; d.wxTs = t2; d.wxLat = useLat; d.wxLon = useLon; }
+    if (fix && weatherOk) d.cycTs = t2;
   });
 }
 
@@ -472,7 +1215,7 @@ function isNewer(a, b) {
 // At most one GitHub request per day; any failure is silent.
 async function checkUpdate() {
   const repo = String(CONFIG.updateRepo || "");
-  if (!CONFIG.checkUpdates || !/^[\w.-]+\/[\w.-]+$/.test(repo) || /^rr-uchchash360\//.test(repo)) return;
+  if (!CONFIG.checkUpdates || !/^[\w.-]+\/[\w.-]+$/.test(repo) || /^OWNER\//.test(repo)) return;
   const t = Date.now();
   if (t - okTs(C.updTs) < 86400000 || t - okTs(C.updTry) < 3600000) return;
   updateCache(d => { d.updTry = t; });
@@ -496,7 +1239,7 @@ let LAT = C.lat != null ? C.lat : DL.lat;
 let LON = C.lon != null ? C.lon : DL.lon;
 const plE = (C.pl || {})[GEO_LOCALE];
 let place = !CONFIG.showPlace ? "" :
-  (plE && plE.n ? plE.n : (C.lat == null ? (LANG === "bn" ? DL.placeBn : DL.place) : ""));
+  (plE && plE.n && distKm(plE.lat, plE.lon, LAT, LON) < 10 ? plE.n : (C.lat == null ? (LANG === "bn" ? DL.placeBn : DL.place) : ""));
 
 const toUnit = c => UNIT === "F" ? c * 9 / 5 + 32 : c;
 let wx = null;
@@ -585,16 +1328,30 @@ function sunPos(jd) {
   return { decl: arcsin(sin(e) * sin(Lg)), eqt: q / 15 - RA };
 }
 // Order: Fajr (Sehri end), Sunrise, Zenith, Dhuhr, Asr, Sunset, Maghrib (Iftar), Isha.
+let highLat = false;
 function dayEvents(d) {
   const y = d.getFullYear(), m = d.getMonth(), dd = d.getDate();
   const { decl, eqt } = sunPos(julian(y, m + 1, dd) + 0.5 - LON / 360);
   const mid = mod(12 - eqt, 24);
-  const T = a => arccos((-sin(a) - sin(decl) * sin(LAT)) / (cos(decl) * cos(LAT))) / 15;
-  const ah = arctan(1 / (ASR_FACTOR + tan(Math.abs(LAT - decl))));
-  const asrT = arccos((sin(ah) - sin(decl) * sin(LAT)) / (cos(decl) * cos(LAT))) / 15;
+  // Where the sun does not rise or set, use the nearest supported latitude.
+  const horizon = (-sin(0.833) - sin(decl) * sin(LAT)) / (cos(decl) * cos(LAT));
+  const lat = Math.abs(horizon) <= 1 ? LAT : Math.sign(LAT) * 48.5;
+  if (lat !== LAT) highLat = true;
+  const T = a => arccos((-sin(a) - sin(decl) * sin(lat)) / (cos(decl) * cos(lat))) / 15;
+  const ah = arctan(1 / (ASR_FACTOR + tan(Math.abs(lat - decl))));
+  const asrT = arccos((sin(ah) - sin(decl) * sin(lat)) / (cos(decl) * cos(lat))) / 15;
+  // Angle-based rule: Fajr and Isha stay within (angle / 60) of the night.
+  const half = T(0.833);
+  const twilight = angle => {
+    const limit = half + (angle / 60) * (24 - 2 * half);
+    const exact = T(angle);
+    if (isFinite(exact) && exact <= limit) return exact;
+    highLat = true;
+    return limit;
+  };
   const utcMid = Date.UTC(y, m, dd);
   const at = h => new Date(utcMid + (h - LON / 15) * 3600000);
-  const fajrRaw = at(mid - T(18) + ADJ.Fajr / 60);
+  const fajrRaw = at(mid - twilight(CONFIG.fajrAngle) + ADJ.Fajr / 60);
   const maghRaw = at(mid + T(0.833) + ADJ.Maghrib / 60);
   return [
     { t: floorMin(addMin(fajrRaw, DIST_SEHRI)) },
@@ -604,7 +1361,7 @@ function dayEvents(d) {
     { t: at(mid + asrT     + ADJ.Asr / 60) },
     { t: at(mid + T(0.833) + ADJ.Sunset / 60) },
     { t: ceilMin(addMin(maghRaw, DIST_IFTAR)) },
-    { t: at(mid + T(18)    + ADJ.Isha / 60) }
+    { t: at(mid + twilight(CONFIG.ishaAngle)    + ADJ.Isha / 60) }
   ];
 }
 let E = [yday0, today0, tmrw0].map(dayEvents);
@@ -711,24 +1468,28 @@ function loadHijriFile() {
 function saveHijriStart(key, iso) {
   try {
     let o = { v: 1, starts: {} };
-    try {
-      if (hfm.fileExists(hijriPath)) {
-        const r = JSON.parse(hfm.readString(hijriPath));
-        if (r && r.starts && typeof r.starts === "object") o = r;
-      }
-    } catch (e) { /* corrupt file → start clean */ }
+    if (hfm.fileExists(hijriPath)) {
+      o = JSON.parse(hfm.readString(hijriPath));
+      if (!o || !o.starts || typeof o.starts !== "object") return false;
+    }
     o.starts[key] = iso;
     if (!hfm.fileExists(CONFIG_DIR)) hfm.createDirectory(CONFIG_DIR, true);
     hfm.writeString(hijriPath, JSON.stringify(o));
     return true;
   } catch (e) { return false; }
 }
-const OVR = parseStarts(Object.assign({}, CONFIG.hijriStarts, loadHijriFile()));
+// Priority is Settings entry, then moon-sighting answer, then built-in date.
+const OVR = parseStarts(setDefaults.hijriStarts);
+Object.keys(OVR).forEach(k => { OVR[k] -= HIJRI_OFFSET; });
+const manualStarts = {};
+Object.keys(SAVED).filter(p => p.startsWith("hijriStarts."))
+  .forEach(p => { manualStarts[p.slice("hijriStarts.".length)] = SAVED[p]; });
+Object.assign(OVR, parseStarts(loadHijriFile()), parseStarts(manualStarts));
 const PLN_RAW = parseStarts(CONFIG.hijriPlanned);
 const PLN = {};
 {
   const kn = k => { const q = k.split("-"); return +q[0] * 12 + +q[1]; };
-  let shift = 0;
+  let shift = -HIJRI_OFFSET;
   Object.keys(PLN_RAW).sort((a, b) => kn(a) - kn(b)).forEach(k => {
     if (OVR[k] != null) shift = OVR[k] - PLN_RAW[k];
     else PLN[k] = PLN_RAW[k] + shift;
@@ -1092,12 +1853,10 @@ function mkRow(parent, cw, h) {
 }
 
 // ── SHARED BLOCKS ──────────────────────────────────────────
-// The clock is an iOS timer from midnight, so a zero prefix is drawn to keep HH:MM:SS.
+// The clock is an iOS timer. During the first hour it starts 12 hours early, so it reads 12:mm:ss.
 function buildClock(clockBox, F) {
-  const clockH = now.getHours(), clockM = now.getMinutes();
-  const clockPrefix = clockH === 0 ? (clockM < 10 ? "00:0" : "00:") : (clockH < 10 ? "0" : "");
-  if (clockPrefix) txt(clockBox, clockPrefix, Font.semiboldMonospacedSystemFont(F), txt1, 1);
-  const clock = clockBox.addDate(today0);
+  const elapsed = (now.getHours() % 12 || 12) * 3600 + now.getMinutes() * 60 + now.getSeconds();
+  const clock = clockBox.addDate(new Date(now.getTime() - elapsed * 1000));
   clock.applyTimerStyle();
   clock.font = Font.semiboldMonospacedSystemFont(F);
   clock.textColor = txt1;
@@ -1109,7 +1868,7 @@ function buildClock(clockBox, F) {
 function buildHero(hero) {
   const CLOCK_F = 22;
   const clockBox = hero.addStack();
-  clockBox.size = new Size(Math.ceil(CLOCK_F * 0.62 * 8) + 4, HERO_H);
+  clockBox.size = new Size(Math.ceil(CLOCK_F * 0.66 * 8) + 8, HERO_H);
   clockBox.layoutHorizontally();
   clockBox.centerAlignContent();
   buildClock(clockBox, CLOCK_F);
@@ -1304,20 +2063,8 @@ function buildSmall() {
   let hdrRightW = 0;
   if (wx) {
     hdrRightW = 14 + wTxt(num(wx.t) + "°") + (wxStale ? 8 : 0);
-    if (hiLoOn) hdrRightW += 6 + 2 * 11 + wTxt(num(wx.hi) + "°") + wTxt(num(wx.lo) + "°");
+    if (hiLoOn) hdrRightW += 4 + wTxt(num(wx.hi) + "/" + num(wx.lo) + "°");
   } else if (wxFail) hdrRightW = 46;
-
-  function arrowVal(parent, name, val) {
-    const sym = SFSymbol.named(name);
-    if (sym) {
-      sym.applyFont(Font.mediumSystemFont(9));
-      const im = parent.addImage(sym.image);
-      im.imageSize = new Size(9, 9);
-      im.tintColor = accent;
-      parent.addSpacer(1);
-    }
-    txt(parent, `${num(val)}°`, Font.mediumSystemFont(10), txt2, 0.6);
-  }
 
   function makeParts(showYear, showHdr) {
     const parts = [];
@@ -1351,10 +2098,8 @@ function buildSmall() {
           txt(right, `${num(wx.t)}°`, Font.mediumSystemFont(10.5), txt2, 0.6);
           if (wxStale) star(right);
           if (hiLoOn) {
-            right.addSpacer(6);
-            arrowVal(right, "arrow.up", wx.hi);
-            right.addSpacer(3);
-            arrowVal(right, "arrow.down", wx.lo);
+            right.addSpacer(4);
+            txt(right, `${num(wx.hi)}/${num(wx.lo)}°`, Font.mediumSystemFont(10), txt2, 0.6);
           }
         } else {
           icon(right, "icloud.slash", 11, accent);
@@ -1367,7 +2112,7 @@ function buildSmall() {
     parts.push({ h: CLK_H, fn: parent => {
       const r = mkRow(parent, SCW, CLK_H);
       const cb = r.addStack();
-      cb.size = new Size(Math.ceil(20 * 0.62 * 8) + 4, CLK_H);
+      cb.size = new Size(Math.ceil(20 * 0.66 * 8) + 8, CLK_H);
       cb.layoutHorizontally();
       cb.centerAlignContent();
       buildClock(cb, 20);
@@ -1502,42 +2247,6 @@ function buildSmall() {
   return w;
 }
 
-// ── MEDIUM WIDGET ──────────────────────────────────────────
-function buildMedium() {
-  const W = SZ[0], H = SZ[1];
-  const CW = W - 2 * PAD, IH = H - 2 * PAD;
-  const GAPS = 4;
-  const colW = CW / numWeeks;
-  const rest = IH - (HERO_H + PILL_H + BAR_ROW_H + FOOT_H);
-  const showLabels = (rest - (LABEL_H + 7 * colW)) / GAPS >= 3;
-  let cellS = colW;
-  if (!showLabels && (rest - 7 * colW) / GAPS < 3) cellS = (rest - 3 * GAPS) / 7;
-  const HM_H = (showLabels ? LABEL_H : 0) + 7 * cellS;
-  const GAP = Math.min(7, (rest - HM_H) / GAPS);
-  const EXTRA = Math.max(0, rest - HM_H - GAP * GAPS);
-
-  const w = new ListWidget();
-  w.backgroundColor = bg;
-  w.setPadding(0, 0, 0, 0);
-  const root = w.addStack();
-  root.size = new Size(CW, IH);
-  root.layoutVertically();
-
-  if (EXTRA > 0) root.addSpacer(EXTRA / 2);
-  buildHero(mkRow(root, CW, HERO_H));
-  root.addSpacer(GAP);
-  buildPill(mkRow(root, CW, PILL_H), CW);
-  root.addSpacer(GAP);
-  buildBarRow(mkRow(root, CW, BAR_ROW_H), CW);
-  root.addSpacer(GAP);
-  const hm = root.addImage(renderHeatmap(CW, cellS, showLabels));
-  hm.imageSize = new Size(CW, HM_H);
-  root.addSpacer(GAP);
-  buildFooter(mkRow(root, CW, FOOT_H), CW);
-  if (EXTRA > 0) root.addSpacer(EXTRA / 2);
-  return w;
-}
-
 // ── LARGE WIDGET ───────────────────────────────────────────
 function prayerRows() {
   const d = E[1];
@@ -1599,61 +2308,96 @@ function gridRow(parent, w, h, r) {
   txt(st, `${fmtTime(r.s)}–${fmtTime(r.e)}`, Font.semiboldMonospacedSystemFont(10), past ? txt3 : hue, 0.6);
 }
 
-function buildLarge() {
-  const LW = SZ[0], LH = SZ[2];
-  const LCW = LW - 2 * PAD, LIH = LH - 2 * PAD;
-  const cell = LCW / numWeeks;
-  const HMH = LABEL_H + 7 * cell;
-  const P = prayerRows(), X = extraRows();
-  const n = Math.max(P.length, X.length);
-  const fixedH = HERO_H + PILL_H + BAR_ROW_H + HMH + FOOT_H;
-  let rowH = 24, gridH = n * rowH;
-  let g = (LIH - fixedH - gridH) / 5;
-  if (g < 4) {
-    rowH = Math.max(16, Math.floor((LIH - fixedH - 20) / n));
-    gridH = n * rowH;
-    g = Math.max(2, (LIH - fixedH - gridH) / 5);
-  }
-  g = Math.min(g, 9);
-  const extra = Math.max(0, LIH - fixedH - gridH - 5 * g);
+// ── LAYOUT ─────────────────────────────────────────────────
+const NEW_SIZES = { "420x912": [364, 170, 382, 170], "466x678": [364, 170, 382, 170], "669x951": [364, 170, 382, 170] }; // estimated sizes
+if (NEW_SIZES[`${sw}x${sh}`]) NEW_SIZES[`${sw}x${sh}`].forEach((v, i) => { SZ[i] = v; });
+SZ[0] += CONFIG.sizeAdj.width;
+SZ[1] += CONFIG.sizeAdj.height;
+SZ[2] += CONFIG.sizeAdj.height;
 
+/** Stacks the parts vertically and distributes the remaining space between them. */
+function compose(cw, ih, parts) {
   const w = new ListWidget();
   w.backgroundColor = bg;
   w.setPadding(0, 0, 0, 0);
   const root = w.addStack();
-  root.size = new Size(LCW, LIH);
+  root.size = new Size(cw, ih);
   root.layoutVertically();
-
+  const used = parts.reduce((a, p) => a + p.h, 0);
+  const gap = parts.length > 1 ? Math.max(1, Math.min(9, (ih - used) / (parts.length - 1))) : 0;
+  const extra = Math.max(0, ih - used - gap * (parts.length - 1));
   if (extra > 0) root.addSpacer(extra / 2);
-  buildHero(mkRow(root, LCW, HERO_H));
-  root.addSpacer(g);
-  buildPill(mkRow(root, LCW, PILL_H), LCW);
-  root.addSpacer(g);
-  buildBarRow(mkRow(root, LCW, BAR_ROW_H), LCW);
-  root.addSpacer(g);
-
-  const COL_GAP = 10;
-  const lw = Math.floor((LCW - COL_GAP) * (P.some(r => r.tag) ? 0.55 : 0.5)), rw = LCW - COL_GAP - lw;
-  const grid = root.addStack();
-  grid.size = new Size(LCW, gridH);
-  grid.layoutHorizontally();
-  const lc = grid.addStack();
-  lc.size = new Size(lw, gridH);
-  lc.layoutVertically();
-  grid.addSpacer(COL_GAP);
-  const rc = grid.addStack();
-  rc.size = new Size(rw, gridH);
-  rc.layoutVertically();
-  P.forEach(r => gridRow(lc, lw, rowH, r));
-  X.forEach(r => gridRow(rc, rw, rowH, r));
-  root.addSpacer(g);
-
-  const hm = root.addImage(renderHeatmap(LCW, cell, true));
-  hm.imageSize = new Size(LCW, HMH);
-  root.addSpacer(g);
-  buildFooter(mkRow(root, LCW, FOOT_H), LCW);
+  parts.forEach((p, i) => { if (i) root.addSpacer(gap); p.fn(root); });
   if (extra > 0) root.addSpacer(extra / 2);
   return w;
+}
+const rowPart = (cw, h, build) => ({ h: h, fn: root => build(mkRow(root, cw, h), cw) });
+function heatPart(cw, cell, labels) {
+  const h = (labels ? LABEL_H : 0) + 7 * cell;
+  return { h: h, fn: root => { root.addImage(renderHeatmap(cw, cell, labels)).imageSize = new Size(cw, h); } };
+}
+/** Returns a heatmap part sized to the remaining room, or null if it cannot fit. */
+function fitHeat(cw, room, wantLabels) {
+  const full = cw / numWeeks;
+  const labels = wantLabels && room >= LABEL_H + 7 * full * 0.8;
+  const cell = Math.min(full, (room - (labels ? LABEL_H : 0)) / 7);
+  return cell >= 3 ? heatPart(cw, cell, labels) : null;
+}
+
+function buildMedium() {
+  const S = CONFIG.show.medium, CW = SZ[0] - 2 * PAD, IH = SZ[1] - 2 * PAD;
+  const top = [], end = [];
+  if (S.hero) top.push(rowPart(CW, HERO_H, buildHero));
+  if (S.pill) top.push(rowPart(CW, PILL_H, buildPill));
+  if (S.bar) top.push(rowPart(CW, BAR_ROW_H, buildBarRow));
+  if (S.footer) end.push(rowPart(CW, FOOT_H, buildFooter));
+  if (S.heatmap) {
+    const used = top.concat(end).reduce((a, p) => a + p.h + MIN_GAP, 0);
+    const hm = fitHeat(CW, IH - used, S.months);
+    if (hm) top.push(hm);
+  }
+  const parts = top.concat(end);
+  return compose(CW, IH, parts.length ? parts : [rowPart(CW, HERO_H, buildHero)]);
+}
+
+function buildLarge() {
+  const S = CONFIG.show.large, CW = SZ[0] - 2 * PAD, IH = SZ[2] - 2 * PAD;
+  const top = [], end = [];
+  if (S.hero) top.push(rowPart(CW, HERO_H, buildHero));
+  if (S.pill) top.push(rowPart(CW, PILL_H, buildPill));
+  if (S.bar) top.push(rowPart(CW, BAR_ROW_H, buildBarRow));
+  if (S.footer) end.push(rowPart(CW, FOOT_H, buildFooter));
+  const cols = [];
+  if (S.prayers) cols.push(prayerRows());
+  if (S.extras) cols.push(extraRows());
+  const used = () => top.concat(end).reduce((a, p) => a + p.h + 4, 0);
+  const n = cols.length ? Math.max(...cols.map(c => c.length)) : 0;
+  const cell = CW / numWeeks;
+  if (n) {
+    const keep = S.heatmap ? 7 * cell + (S.months ? LABEL_H : 0) + 4 : 0;
+    const rowH = Math.max(14, Math.min(S.heatmap ? 24 : 32, Math.floor((IH - used() - keep) / n)));
+    const GH = rowH * n;
+    top.push({ h: GH, fn: root => {
+      const grid = root.addStack();
+      grid.size = new Size(CW, GH);
+      grid.layoutHorizontally();
+      const first = cols.length === 1 ? CW : Math.floor((CW - 10) * (cols[0].some(r => r.tag) ? 0.55 : 0.5));
+      cols.forEach((rows, i) => {
+        if (i) grid.addSpacer(10);
+        const width = i ? CW - 10 - first : first;
+        const col = grid.addStack();
+        col.size = new Size(width, GH);
+        col.layoutVertically();
+        rows.forEach(r => gridRow(col, width, rowH, r));
+      });
+    } });
+  }
+  if (S.heatmap) {
+    const hm = fitHeat(CW, IH - used(), S.months);
+    if (hm) top.push(hm);
+  }
+  const parts = top.concat(end);
+  return compose(CW, IH, parts.length ? parts : [rowPart(CW, HERO_H, buildHero)]);
 }
 
 // ── RENDER ─────────────────────────────────────────────────
@@ -1746,13 +2490,15 @@ function renderBar(w) {
   return ctx.getImage();
 }
 
-function renderHeatmap(w, s, showLabels) {
+function renderHeatmap(w, rowH, showLabels) {
   const gap = 1.2;
-  const colW = w / numWeeks;
+  const EDGE = 1; // room for the ring around today
+  const s = rowH - (2 * EDGE) / 7;
+  const colW = (w - 2 * EDGE) / numWeeks;
   const top = showLabels ? LABEL_H : 0;
   const lblSize = LANG === "bn" ? 7.5 : 8;
   const ctx = new DrawContext();
-  ctx.size = new Size(w, top + s * 7);
+  ctx.size = new Size(w, top + rowH * 7);
   ctx.opaque = false;
   ctx.respectScreenScale = true;
 
@@ -1768,7 +2514,7 @@ function renderHeatmap(w, s, showLabels) {
   for (let i = 0; i < totalDays; i++) {
     const vd = i + startDOW;
     const col = Math.floor(vd / 7), row = vd % 7;
-    const x = col * colW + (colW - s) / 2 + gap / 2, yy = top + row * s + gap / 2, c = s - gap;
+    const x = EDGE + col * colW + (colW - s) / 2 + gap / 2, yy = top + EDGE + row * s + gap / 2, c = s - gap;
     const rect = new Rect(x, yy, c, c);
     const isRam = ramadanDays[i] === true;
 
@@ -1788,7 +2534,7 @@ function renderHeatmap(w, s, showLabels) {
     } else if (isRam) {
       rr(ctx, rect, 1.2, ramFut);
     } else {
-      rr(ctx, rect, 1.2, (CONFIG.weekendHighlight && row >= 5) ? accent : accent2);
+      rr(ctx, rect, 1.2, (CONFIG.weekendHighlight && ({ friSat: [5, 6], satSun: [6, 0], fri: [5] }[CONFIG.weekendDays] || [5, 6]).includes(row)) ? accent : accent2);
     }
 
     if (specialDays[i] === true) {
@@ -1828,6 +2574,10 @@ function ttRows() {
   if (NF.awwabin) R.push({ n: L.awwabin, s: nw.awwabin.s, e: nw.awwabin.e, k: "nafl" });
   R.push({ n: L.isha, s: d[7].t, e: ish ? ish.e : (tj ? tj.s : addMin(d[7].t, 600)), k: "waqt" });
   if (tj) R.push({ n: L.tahajjud, s: tj.s, e: nextFajr, k: "waqt" });
+  if (now < d[0].t) {
+    base.filter(b => (b.n === "isha" || b.n === "tahajjud") && b.s <= now && now < b.e)
+      .forEach(b => R.push({ n: L[b.n], s: b.s, e: b.e, k: "waqt" }));
+  }
   return R.sort((a, b) => a.s - b.s);
 }
 
@@ -1862,34 +2612,46 @@ async function presentTimetable() {
     t.addRow(tr);
   });
 
+  const say = (en, bn) => (LANG === "bn" ? bn : en);
   const sh0 = new UITableRow();
   sh0.height = 34;
   sh0.isHeader = true;
-  sh0.addText("Status").titleFont = Font.semiboldSystemFont(13);
+  sh0.addText(say("Status", "অবস্থা")).titleFont = Font.semiboldSystemFont(13);
   t.addRow(sh0);
-  const ago = m => isFinite(m) ? (m < 1 ? "just now" : `${Math.round(m)} min ago`) : "never";
+  const ok = say("ok", "ঠিক আছে"), off = say("off", "বন্ধ");
+  const ago = m => !isFinite(m) ? say("never", "কখনো না") : m < 1 ? say("just now", "এইমাত্র")
+    : say(`${Math.round(m)} min ago`, `${num(Math.round(m))} মিনিট আগে`);
   const wxAge = C.wxTs ? (nowMs - C.wxTs) / 60000 : Infinity;
   const cycAge = okTs(C.cycTs) ? (nowMs - C.cycTs) / 60000 : Infinity;
-  const accTxt = C.locAcc != null ? `${Math.round(C.locAcc)} m` : "–";
-  const hijriTxt = HIJRI_STATE === "announced" ? "ok · month start announced"
-    : HIJRI_STATE === "predicted" ? "* not announced yet · planned / tabular date"
-    : "* error · check hijriStarts / hijriPlanned";
+  const accTxt = C.locAcc != null ? say(`${Math.round(C.locAcc)} m`, `${num(Math.round(C.locAcc))} মিটার`) : "–";
+  const hijriTxt = HIJRI_STATE === "announced" ? say("ok · month start announced", "ঠিক আছে · মাস শুরু নিশ্চিত")
+    : HIJRI_STATE === "predicted" ? say("* not announced yet · planned date", "* এখনো ঘোষণা হয়নি · সম্ভাব্য তারিখ")
+    : say("* error · check month start dates", "* ত্রুটি · মাস শুরুর তারিখ দেখুন");
   const S = [
-    ["Location", `${place || "–"} (${LAT.toFixed(3)}, ${LON.toFixed(3)})` + (polarFallback ? " · default used (sun never sets/rises)" : "")],
-    ["Location fix", starLoc ? `* ${ago(locAgeMin)}${C.locErr ? " · " + C.locErr : ""}` : `ok · ${ago(locAgeMin)}`],
-    ["Accuracy", accTxt + (C.locAcc > 1000 ? " · coarse: turn ON Precise Location for Scriptable" : "")],
-    ["Place name", C.placeErr ? `last lookup failed · ${C.placeErr}` : "ok"],
-    ["Weather", !CONFIG.showWeather ? "off" : wx ? `${wxStale ? "* " : "ok · "}${ago(wxAge)} · ${UNIT === "F" ? "°F" : "°C"}` : `* none${C.wxErr ? " · " + C.wxErr : ""}`],
-    ["Cycle", `location + weather together · last ${ago(cycAge)}`],
-    ["Refresh", `every ${Math.round(REFRESH_MS / 60000)} min · retry ${Math.round(RETRY_MS / 60000)} min · move > ${MOVE_KM} km`],
-    ["Hijri", hijriTxt + (ovrBad ? ` · ${ovrBad} invalid entr${ovrBad > 1 ? "ies" : "y"}` : "") + (HIJRI_OFFSET ? ` · offset ${HIJRI_OFFSET} (tabular months)` : "") + ` · ${Object.keys(OVR).length} announced · ${Object.keys(PLN).length} planned`],
-    ["Sehri / Iftar", "Sehri = Fajr start ↓ · Iftar = Maghrib start ↑ (whole minutes)" + ((DIST_SEHRI || DIST_IFTAR) ? ` · district ${DIST_SEHRI >= 0 ? "+" : ""}${DIST_SEHRI} / ${DIST_IFTAR >= 0 ? "+" : ""}${DIST_IFTAR}` : "")],
-    ["Asr", ASR_METHOD],
-    ["Isha ends", `${Math.round(ISHA_FRAC * 1000) / 10}% of the night`],
-    ["Config", ICLOUD ? "iCloud Drive › Scriptable › config" : "this device › config"],
-    ["Cache", cacheFail ? "write failed" : `ok · local /cache · cleaned after ${Math.round(CACHE_MAX_MS / 3600000)} h`],
-    ["Update", !CONFIG.checkUpdates ? "off" : UPDATE ? `* v${UPDATE.v} available` : C.updTs ? `ok · latest · checked ${ago((nowMs - C.updTs) / 60000)}` : "not checked yet"],
-    ["Version", VERSION]
+    [say("Location", "লোকেশন"), `${place || "–"} (${LAT.toFixed(3)}, ${LON.toFixed(3)})` +
+      (polarFallback ? say(" · default used", " · ডিফল্ট ব্যবহৃত") : "") + (highLat ? say(" · high-latitude estimate", " · উচ্চ অক্ষাংশের অনুমান") : "")],
+    [say("Location fix", "শেষ লোকেশন"), starLoc ? `* ${ago(locAgeMin)}${C.locErr ? " · " + C.locErr : ""}` : `${ok} · ${ago(locAgeMin)}`],
+    [say("Accuracy", "নির্ভুলতা"), accTxt + (C.locAcc > 1000 ? say(" · turn on Precise Location", " · Precise Location চালু করুন") : "")],
+    [say("Place name", "জায়গার নাম"), C.placeErr ? say("last lookup failed", "শেষ চেষ্টা ব্যর্থ") + " · " + C.placeErr : ok],
+    [say("Weather", "আবহাওয়া"), !CONFIG.showWeather ? off : wx ? `${wxStale ? "* " : ok + " · "}${ago(wxAge)} · °${UNIT}`
+      : say("* none", "* নেই") + (C.wxErr ? " · " + C.wxErr : "")],
+    [say("Cycle", "আপডেট"), say("last ", "সর্বশেষ ") + ago(cycAge)],
+    [say("Refresh", "রিফ্রেশ"), say(`every ${Math.round(REFRESH_MS / 60000)} min · move > ${MOVE_KM} km`,
+      `প্রতি ${num(Math.round(REFRESH_MS / 60000))} মিনিট · ${num(MOVE_KM)} কিমি সরলে`)],
+    [say("Hijri", "হিজরি"), hijriTxt + (ovrBad ? say(` · ${ovrBad} invalid`, ` · ${num(ovrBad)}টি ভুল`) : "") +
+      (HIJRI_OFFSET ? say(` · offset ${HIJRI_OFFSET}`, ` · অফসেট ${num(HIJRI_OFFSET)}`) : "")],
+    [say("Sehri / Iftar", "সেহরি / ইফতার"), say("Fajr start / Maghrib start", "ফজর শুরু / মাগরিব শুরু") +
+      ((DIST_SEHRI || DIST_IFTAR) ? ` · ${num(DIST_SEHRI)} / ${num(DIST_IFTAR)}` : "")],
+    [say("Asr", "আসর"), ASR_METHOD === "hanafi" ? say("Hanafi", "হানাফি") : say("Standard", "সাধারণ")],
+    [say("Isha ends", "এশা শেষ"), say(`${Math.round(ISHA_FRAC * 100)}% of the night`, `রাতের ${num(Math.round(ISHA_FRAC * 100))}%`)],
+    [say("Config", "কনফিগ"), ICLOUD ? "iCloud Drive › Scriptable › config.ayyam" : say("this device", "এই ডিভাইস")],
+    [say("Cache", "ক্যাশ"), cacheFail ? say("write failed", "সেভ ব্যর্থ") : ok],
+    [say("Update", "আপডেট চেক"), !CONFIG.checkUpdates ? off : UPDATE ? say(`* v${UPDATE.v} available`, `* v${UPDATE.v} পাওয়া যাচ্ছে`)
+      : C.updTs ? `${ok} · ${ago((nowMs - C.updTs) / 60000)}` : say("not checked yet", "এখনো দেখা হয়নি")],
+    [say("Notifications", "নোটিফিকেশন"), !CONFIG.notify.enabled ? off : C.nUntil
+      ? say("scheduled until ", "শিডিউল আছে ") + `${fmtDate(new Date(C.nUntil), true)} ${apTime(new Date(C.nUntil))}`
+      : say("nothing scheduled", "কোনো শিডিউল নেই")],
+    [say("Version", "ভার্সন"), VERSION]
   ];
   S.forEach(p => {
     const sr = new UITableRow();
@@ -1912,7 +2674,7 @@ function pendingMoon() {
     const h = hijriOf(D);
     if (!h || h.d !== 29) continue;
     const nx = hNext(h.y, h.m);
-    if (OVR[`${nx.y}-${nx.m}`] != null || now < dayEvents(D)[4].t) continue;
+    if (OVR[`${nx.y}-${nx.m}`] != null || now < dayEvents(D)[6].t) continue;
     return { D: D, nx: nx };
   }
   return null;
@@ -1949,6 +2711,8 @@ async function notifyUpdate() {
 }
 
 // ── FINISH ─────────────────────────────────────────────────
+await syncNotifications(); // AYYAM-NOTIFY
+
 function errorWidget(e) {
   const w = new ListWidget();
   w.backgroundColor = new Color("#1c1c1e");
@@ -1966,7 +2730,7 @@ function errorWidget(e) {
 function applyRefresh(w) {
   let nextRefresh = Math.min(Date.now() + 60000, changeAt.getTime() + 1000);
   nextRefresh = Math.min(nextRefresh, tmrw0.getTime() + 1000);
-  const clockEdge = [10 * 60000, 3600000, 36000000].map(x => today0.getTime() + x).find(t => t > now.getTime());
+  const clockEdge = [10 * 60000, 3600000, 36000000, 13 * 3600000, 22 * 3600000].map(x => today0.getTime() + x).find(t => t > now.getTime());
   if (clockEdge) nextRefresh = Math.min(nextRefresh, clockEdge + 1000);
   w.refreshAfterDate = new Date(nextRefresh);
 }
@@ -1989,7 +2753,8 @@ if (config.runsInWidget) {
   } else {
     try { await notifyUpdate(); } catch (e) { /* ignore */ }
     try {
-      if (CONFIG.tapAction === "table") await presentTimetable();
+      if (CONFIG.tapAction === "none") { /* Settings was just closed */ }
+      else if (CONFIG.tapAction === "table") await presentTimetable();
       else if (CONFIG.tapAction === "widget") await buildMedium().presentMedium();
       else if (CONFIG.tapAction === "small") await buildSmall().presentSmall();
       else await buildLarge().presentLarge();
@@ -1999,3 +2764,93 @@ if (config.runsInWidget) {
   }
 }
 Script.complete();
+
+
+async function migrate(fm, cloud, name) {
+  const base = fm.documentsDirectory();
+  const from = fm.joinPath(base, "config/" + name);
+  const dir = fm.joinPath(base, "config.ayyam");
+  const to = fm.joinPath(dir, name);
+  if (fm.fileExists(to) || !fm.fileExists(from)) return;
+  if (cloud && !fm.isFileDownloaded(from)) await withTimeout(fm.downloadFileFromiCloud(from), 8000, "iCloud");
+  if (!fm.fileExists(dir)) fm.createDirectory(dir, true);
+  fm.copy(from, to);
+}
+
+async function backupMenu() {
+  const say = async m => { const a = new Alert(); a.title = m; a.addAction("OK"); await a.presentAlert(); };
+  const pick = await setPick(tr("Backup|ব্যাকআপ"), [tr("Save backup|ব্যাকআপ নিন"), tr("Restore backup|ব্যাকআপ থেকে ফেরান")]);
+  if (pick === -1) return;
+  const hPath = setFm.joinPath(setDir, "hijri.json");
+  const readHijri = async () => {
+    if (!setFm.fileExists(hPath)) return null;
+    if (setCloud && !setFm.isFileDownloaded(hPath)) await withTimeout(setFm.downloadFileFromiCloud(hPath), 8000, "iCloud");
+    return JSON.parse(setFm.readString(hPath));
+  };
+  const pack = async () => JSON.stringify({ app: "Ayyam", v: 1, settings: SAVED, hijri: await readHijri() }, null, 2);
+  try {
+    if (pick === 0) {
+      if (!SET_OK) return await say(tr("Settings could not be read|সেটিংস পড়া যায়নি"));
+      const day = new Date().toISOString().slice(0, 10);
+      await DocumentPicker.exportString(await pack(), "ayyam-backup-" + day + ".json");
+      return await say(tr("Backup saved|ব্যাকআপ সেভ হয়েছে"));
+    }
+    const d = JSON.parse(FileManager.local().readString(await DocumentPicker.openFile()));
+    const s = d && d.app === "Ayyam" ? d.settings : d;
+    const valid = s && typeof s === "object" && !Array.isArray(s) &&
+      (d.app === "Ayyam" || Object.keys(s).length > 0) &&
+      Object.keys(s).every(k => k.startsWith("hijriStarts.") || k === "accentLight" || setDefaultOf(k) !== null);
+    if (!valid) return await say(tr("Not an Ayyam backup|এটা Ayyam-এর ব্যাকআপ নয়"));
+    const a = new Alert();
+    a.title = tr("Replace current settings?|বর্তমান সেটিংস বদলাবেন?");
+    a.addDestructiveAction(tr("Restore|ফেরান"));
+    a.addCancelAction(tr("Cancel|বাতিল"));
+    if (await a.presentAlert() !== 0) return;
+    if (!setFm.fileExists(setDir)) setFm.createDirectory(setDir, true);
+    if (SET_OK) setFm.writeString(setFm.joinPath(setDir, "before-restore.json"), await pack());
+    SAVED = s;
+    SET_OK = true;
+    setApplyAll();
+    setWrite();
+    if (d.hijri && d.hijri.starts) setFm.writeString(hPath, JSON.stringify(d.hijri));
+    await say(tr("Restored|ফেরানো হয়েছে"));
+  } catch (e) {
+    await say(tr("Not completed|সম্পন্ন হয়নি") + ": " + e);
+  }
+}
+
+function navExtras() {
+  const app = document.getElementById("app");
+  const nav = document.createElement("div");
+  nav.id = "nav";
+  document.body.insertBefore(nav, document.body.firstChild);
+  const back = () => app.querySelector(".back");
+  nav.addEventListener("click", e => { if (e.target.closest("button") && back()) back().click(); });
+  const sync = () => {
+    const b = back();
+    nav.innerHTML = b ? "<button><i></i>" + b.textContent + "</button>" : "";
+    nav.style.display = b ? "block" : "none";
+    document.body.classList.toggle("sub", !!b);
+    const bk = document.getElementById("bk");
+    if (bk) bk.parentNode.style.display = "none";
+  };
+  new MutationObserver(sync).observe(app, { childList: true });
+  sync();
+  document.addEventListener("click", e => {
+    const dir = e.target.closest(".link") ? "fwd" : e.target.closest(".back") ? "bwd" : "";
+    if (!dir) return;
+    setTimeout(() => { app.className = ""; void app.offsetWidth; app.className = dir; }, 0);
+  }, true);
+  let start = null;
+  document.addEventListener("touchstart", e => {
+    const t = e.touches[0];
+    start = e.target.closest("input,textarea,select,.seg,.dots,#pv") ? null : [t.clientX, t.clientY];
+  }, { passive: true });
+  document.addEventListener("touchend", e => {
+    if (!start) return;
+    const t = e.changedTouches[0];
+    const dx = t.clientX - start[0], dy = Math.abs(t.clientY - start[1]);
+    if (dx > 70 && dy < 45 && back()) back().click();
+    start = null;
+  }, { passive: true });
+}
