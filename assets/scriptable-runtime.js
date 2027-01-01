@@ -1,5 +1,5 @@
-/* Ayyam Site v1.0.0
-   Changed: Initial release. */
+/* Ayyam Site v1.1.0
+   Changed: Ayyam 1.1.0 support (app menu, settings, notifications, backup) inside the phone. */
 (function (g) {
   'use strict';
   const PX = 3;
@@ -114,6 +114,44 @@
   }
   const svg = n => `<svg viewBox="0 0 24 24" width="100%" height="100%" fill="currentColor" aria-hidden="true">${ICONS[n] || ''}</svg>`;
 
+
+  /* ---------- 1.1.0: SF Symbols for Settings, notifications, files, WebView ---------- */
+  const box='<rect x="4" y="4" width="16" height="16" rx="3"/>';
+  Object.assign(ICONS,{'square.fill':box,'rectangle.fill':'<rect x="2" y="6" width="20" height="12" rx="3"/>',
+    'square.grid.2x2.fill':'<path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z"/>',
+    'bell.fill':'<path d="M12 3a6 6 0 0 0-6 6v5l-2 3h16l-2-3V9a6 6 0 0 0-6-6zM9.5 19a2.5 2.5 0 0 0 5 0z"/>',
+    'calendar':st('M4 6h16v14H4zM4 10h16M8 3v5M16 3v5'),'eye.fill':st('M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z')+'<circle cx="12" cy="12" r="3"/>',
+    'clock.fill':st('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2'),'paintbrush.fill':'<path d="M19 3l2 2-8 10-4-4zM8 13l3 3c-1 5-6 5-8 4 3-1 1-6 5-7z"/>',
+    'slider.horizontal.3':st('M3 6h18M3 12h18M3 18h18M8 4v4M16 10v4M10 16v4'),'chevron.right':st('M9 5l7 7-7 7',2.6),'circle':'<circle cx="12" cy="12" r="8"/>'});
+  Object.assign(ICONS,{'bell.badge.fill':ICONS['bell.fill']+'<circle cx="18" cy="6" r="3.5"/>','alarm.fill':st('M12 5a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 9v4l3 2M3 6l4-3M21 6l-4-3',2),
+    'hourglass':st('M7 3h10M7 21h10M8 3c0 5 8 6 8 9s-8 4-8 9M16 3c0 5-8 6-8 9s8 4 8 9'),'star.fill':'<path d="M12 2.5l2.9 6 6.6.9-4.8 4.6 1.2 6.5-5.9-3.2-5.9 3.2 1.2-6.5L2.500 9.400l6.6-.9z"/>',
+    'info.circle.fill':st('M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7.500v.1',2),'gearshape.fill':st('M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3',2.2),
+    'speaker.wave.2.fill':'<path d="M3 9h4l5-4v14l-5-4H3z"/>'+st('M15.500 9a4 4 0 0 1 0 6M18.500 6a8 8 0 0 1 0 12')});
+  const symURL = n => 'data:image/svg+xml;base64,' + btoa(svg(n).replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" ').replace(/100%/g,'48').replace(/currentColor/g,'#000'));
+  const NK='ayyam.fs.notes';
+  const notes=()=>{try{return JSON.parse(localStorage.getItem(NK))||[]}catch(e){return []}};
+  const setNotes=a=>{try{localStorage.setItem(NK,JSON.stringify(a))}catch(e){}};
+  class Notification {
+    setTriggerDate(d){this.time=+d}
+    async schedule(){setNotes(notes().filter(n=>n.identifier!==this.identifier).concat({identifier:this.identifier,title:this.title,body:this.body,time:this.time||Date.now()}))}
+    static async allPending(){return notes()}
+    static async removePending(ids){setNotes(notes().filter(n=>!ids.includes(n.identifier)))}
+  }
+  setInterval(()=>{const a=notes(),now=Date.now(),due=a.filter(n=>n.time<=now);if(!due.length)return;setNotes(a.filter(n=>n.time>now));
+    const n=due[due.length-1];if(now-n.time<60000&&g.AyyamRuntime.onNotify)g.AyyamRuntime.onNotify(n)},2000);
+  const picker = files => ({
+    exportString: async (s,name)=>{const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([s],{type:'application/json'}));a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)},
+    openFile: ()=>new Promise((res,rej)=>{const i=document.createElement('input');i.type='file';i.accept='.json';
+      i.oncancel=()=>rej(new Error('cancelled'));i.onchange=async()=>{const p='/Documents/import.json';files.writeString(p,await i.files[0].text());res(p)};i.click()})
+  });
+  class WebView {
+    async loadHTML(h){this.html=h.split('data:image/png;base64,PHN2Zy').join('data:image/svg+xml;base64,PHN2Zy')}
+    present(){return overlay((card,done)=>{card.classList.add('ov-web');const b=document.createElement('button');b.className='ov-close';b.textContent='Close';
+      const f=this.frame=document.createElement('iframe');f.title='Ayyam settings';f.srcdoc=this.html;f.onload=()=>card.classList.toggle('d',f.contentDocument.documentElement.classList.contains('dark'));card.append(b,f);
+      const ov=card.parentNode;b.onclick=()=>{try{this.result=f.contentWindow.eval('getSettings()')}catch(e){this.result=null}done()}})}
+    async evaluateJavaScript(){if(this.result==null)throw new Error('Settings closed');return this.result}
+  }
+
   /* ---------- widget tree ---------- */
   class WText {
     constructor(t) { this.kind = 'text'; this.text = String(t); this.lineLimit = 0; this.minimumScaleFactor = 1; this._al = 'left'; }
@@ -212,24 +250,29 @@
   setInterval(() => document.querySelectorAll('.ws-tm').forEach(e => { const t = dateText(e._date); if (e.firstChild.textContent !== t) e.firstChild.textContent = t; }), 500);
 
   /* ---------- overlays: Alert, UITable, present* ---------- */
+  const open = new Set();
   function overlay(fill) {
     return new Promise(res => {
       const ov = document.createElement('div'); ov.className = 'ov';
       const card = document.createElement('div'); card.className = 'ov-card'; ov.appendChild(card);
-      const done = v => { ov.remove(); res(v); };
+      const done = v => { open.delete(close); ov.remove(); res(v); };
+      const close = () => done(card.classList.contains('ov-alert') ? -1 : undefined); open.add(close);
       fill(card, done); ov.addEventListener('mousedown', e => { if (e.target === ov && ov._dismiss) done(ov._dismiss()); });
-      document.body.appendChild(ov); if (ov._after) ov._after(); card._ov = ov;
+      (document.querySelector('#phone .screen') || document.body).appendChild(ov); if (ov._after) ov._after(); card._ov = ov;
     });
   }
   class Alert {
     constructor() { this.title = ''; this.message = ''; this._a = []; this._c = null; }
     addAction(t) { this._a.push(t); } addCancelAction(t) { this._c = t; }
+    addDestructiveAction(t) { (this._d = this._d || new Set()).add(this._a.length); this._a.push(t); }
+    presentSheet() { this._sheet = true; return this.presentAlert(); }
     presentAlert() {
       return overlay((card, done) => {
+        card.classList.add('ov-alert'); if (this._sheet) card.parentNode.classList.add('ov-sheet');
         card.innerHTML = '<h3></h3><p></p><div class="ov-btns"></div>';
         card.querySelector('h3').textContent = this.title; card.querySelector('p').textContent = this.message;
         const b = card.querySelector('.ov-btns');
-        this._a.forEach((t, i) => { const x = document.createElement('button'); x.textContent = t; x.onclick = () => done(i); b.appendChild(x); });
+        this._a.forEach((t, i) => { const x = document.createElement('button'); x.textContent = t; if (this._d && this._d.has(i)) x.className = 'del'; x.onclick = () => done(i); b.appendChild(x); });
         if (this._c != null) { const x = document.createElement('button'); x.textContent = this._c; x.className = 'sec'; x.onclick = () => done(-1); b.appendChild(x); }
       });
     }
@@ -244,7 +287,7 @@
     present() {
       return overlay((card, done) => {
         card.classList.add('ov-table');
-        const x = document.createElement('button'); x.className = 'ov-x'; x.textContent = '\u00d7'; x.onclick = () => done(); card.appendChild(x);
+        const x = document.createElement('button'); x.className = 'ov-x'; x.textContent = 'Close'; x.onclick = () => done(); card.appendChild(x);
         const box = document.createElement('div'); box.className = 'ut'; card.appendChild(box);
         this.rows.forEach(r => {
           const d = document.createElement('div'); d.className = 'ut-r' + (r.isHeader ? ' ut-h' : ''); d.style.minHeight = r.height + 'px';
@@ -272,6 +315,22 @@
   }
 
   /* ---------- platform objects ---------- */
+  function memfs() {
+    const f = {}, d = {};
+    return { documentsDirectory: () => '/Documents', joinPath: (a, b) => a + '/' + b, fileExists: p => p in f || p in d, createDirectory: p => { d[p] = 1; },
+      listContents: () => [], modificationDate: () => null, remove: p => { delete f[p]; }, copy: (a, b) => { f[b] = f[a]; }, isFileDownloaded: () => true,
+      readString: p => { if (!(p in f)) throw new Error('No such file'); return f[p]; }, writeString: (p, s) => { f[p] = String(s); } };
+  }
+  /* reads the Settings screen data that ayyam.js builds, without showing anything */
+  async function inspect(src, device) {
+    const rt = create({ probe: true, mode: 'app', family: 'medium', param: '', device, useGeo: false });
+    await rt.run(src);
+    const h = rt.html || '', k = h.indexOf('"pages":'), end = h.indexOf(')</script>', k);
+    for (let i = h.lastIndexOf('{"', k); i >= 0; i = h.lastIndexOf('{"', i - 1)) {
+      try { const d = JSON.parse(h.slice(i, end)); if (d.pages) return d; } catch (e) {}
+    }
+    throw new Error('settings not found');
+  }
   function vfs() {
     const K = 'ayyam.fs.v1', load = () => { try { const o = JSON.parse(localStorage.getItem(K)); if (o && o.f) return o; } catch (e) {} return { f: {}, d: { '/Documents': 1 } }; };
     const save = o => localStorage.setItem(K, JSON.stringify(o)), norm = p => '/' + String(p).split('/').filter(Boolean).join('/');
@@ -283,6 +342,7 @@
       modificationDate: p => { const o = load(), f = o.f[norm(p)]; return f ? new Date(f.m) : null; },
       remove: p => { const o = load(); p = norm(p); delete o.f[p]; delete o.d[p]; save(o); },
       readString: p => { const o = load(), f = o.f[norm(p)]; if (!f) throw new Error('No such file'); return f.c; },
+      copy: (a, b) => { const o = load(); o.f[norm(b)] = o.f[norm(a)]; save(o); }, isFileDownloaded: () => true,
       writeString: (p, s) => { const o = load(); o.f[norm(p)] = { c: String(s), m: Date.now() }; save(o); }
     };
   }
@@ -319,18 +379,29 @@
         return [{ locality: a.city || a.town || a.village || a.suburb || a.hamlet || '', subAdministrativeArea: a.county || '', administrativeArea: a.state || '', country: a.country || '' }];
       }
     };
+    const files = o.probe ? memfs() : vfs(); let source = '';
+    const local = () => Object.assign({}, files, { readString: p => p === '/Documents/Ayyam.js' ? source : files.readString(p) });
     const scope = {
-      args: { widgetParameter: o.param }, config: { runsInWidget: o.mode === 'widget', widgetFamily: o.family },
+      module: { filename: '/Documents/Ayyam.js' }, Notification, WebView, DocumentPicker: picker(files),
+      Data: { fromPNG: im => ({ toBase64String: () => symURL(im.sym).split(',')[1] }) },
+      args: { widgetParameter: o.param }, config: { runsInWidget: o.mode === 'widget', runsInApp: o.mode === 'app', widgetFamily: o.family },
       Script: { setWidget: w => { out.widget = w; }, complete: () => { out.completed = true; }, name: () => 'Ayyam' },
       Device: { screenSize: () => sz, isUsingDarkAppearance: () => !!o.dark },
-      FileManager: { local: vfs, iCloud: () => { throw new Error('iCloud unavailable in browser'); } },
+      FileManager: { local, iCloud: () => { throw new Error('iCloud unavailable in browser'); } },
       Request: SCRequest, Timer, Location, Color, Font, Size, Rect, Point, Path, DrawContext, SFSymbol, ListWidget, Alert, UITable, UITableRow,
       Safari: { open: async url => { if (url === RERUN) o.onRerun(); else window.open(url, '_blank', 'noopener'); } },
       URLScheme: { forRunningScript: () => RERUN }
     };
+    if (o.probe) {
+      const quiet = class { addAction() {} addCancelAction() {} addDestructiveAction() {} async presentSheet() { return 2; } async presentAlert() { return -1; } };
+      scope.Alert = quiet; scope.config = { runsInApp: true, runsInWidget: false }; scope.args = { widgetParameter: '' };
+      scope.Notification = class { setTriggerDate() {} async schedule() {} static async allPending() { return []; } static async removePending() {} };
+      scope.Safari = { open: async () => {} };
+      scope.WebView = class { async loadHTML(h) { out.html = h; } async present() {} async evaluateJavaScript() { return '{"saved":{}}'; } };
+    }
     g.__ayyamDevice = { sizes: o.device.sizes };
-    out.run = src => new Function('__S', 'with(__S){return (async function(){\n' + src + '\n})();}')(scope);
+    out.run = src => (source = src, new Function('__S', 'with(__S){return (async function(){\n' + src + '\n})();}')(scope));
     return out;
   }
-  g.AyyamRuntime = { create, render, svg, ICONS };
+  g.AyyamRuntime = { inspect, create, render, svg, ICONS, dismiss: () => [...open].forEach(f => f()), pending: notes };
 })(window);

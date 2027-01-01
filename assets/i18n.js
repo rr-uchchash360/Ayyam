@@ -20,8 +20,8 @@ en: {
   ft_title: 'What the widget does', ft_sub: 'Everything below is implemented in ayyam.js and visible in the preview.',
   in_title: 'Installation', in_sub: 'Five steps, about two minutes. Requires iOS 15 or later; older versions are not tested.',
   dc_title: 'Documentation', dc_params: 'Widget parameters', dc_params_sub: 'Comma separated, any order. Example: bn, dark, hanafi',
-  dc_cfg: 'Configuration', dc_cfg_sub: 'Edit the CONFIG block at the top of ayyam.js. Main options:', dc_tap: 'Tap action',
-  dc_tap_t: 'In the widget settings choose When Interacting: Run Script. The tap action in CONFIG decides what opens: large, table (timetable and status), widget or small. On the 29th of a Hijri month with no confirmed start, tapping first asks whether the moon was sighted and stores your answer.',
+  dc_cfg: 'Configuration', dc_cfg_sub: "Change these in the app under Settings. No code editing needed.", dc_tap: 'Tap action',
+  dc_tap_t: "Set When Interacting: Run Script. Tapping the widget opens a menu: Preview, Timetable, Settings and Backup.",
   dc_hijri: 'Hijri months', dc_hijri_t: 'Priority: months you confirmed (stored on the device) , then hijriStarts, then hijriPlanned (shifted by confirmations), then the tabular calendar. A * in the footer means the current month is not announced yet.',
   dc_upd: 'Updating', dc_upd_t: 'Install the new .scriptable file from Releases the same way as the first time; it replaces the old script of the same name. The versions list and the download button on this site update automatically from GitHub Releases.',
   dc_cache: 'Caching and privacy', dc_cache_t: 'Location, weather and place name are cached on the device and refreshed every 15 minutes by default. Weather comes from Open-Meteo with rounded coordinates. The update check asks GitHub once a day and never downloads anything.',
@@ -48,8 +48,8 @@ bn: {
   ft_title: 'উইজেট যা করে', ft_sub: 'নিচের সবকিছু ayyam.js-এ বাস্তবে আছে এবং প্রিভিউতে দেখা যায়।',
   in_title: 'ইনস্টলেশন', in_sub: 'পাঁচ ধাপ, প্রায় দুই মিনিট। iOS ১৫ বা তার পরের ভার্সন লাগবে; এর নিচে পরীক্ষা করা হয়নি।',
   dc_title: 'ডকুমেন্টেশন', dc_params: 'উইজেট প্যারামিটার', dc_params_sub: 'কমা দিয়ে আলাদা, যেকোনো ক্রমে। উদাহরণ: bn, dark, hanafi',
-  dc_cfg: 'কনফিগারেশন', dc_cfg_sub: 'ayyam.js-এর শুরুর CONFIG অংশ বদলান। প্রধান অপশন:', dc_tap: 'ট্যাপ অ্যাকশন',
-  dc_tap_t: 'উইজেট সেটিংসে When Interacting: Run Script বাছুন। CONFIG-এর tapAction ঠিক করে কী খুলবে: large, table (সময়সূচি ও স্ট্যাটাস), widget বা small। হিজরি মাসের ২৯ তারিখে শুরু নিশ্চিত না থাকলে ট্যাপ করলে প্রথমে চাঁদ দেখা গেছে কি না জিজ্ঞেস করে, উত্তর সংরক্ষণ করে।',
+  dc_cfg: 'কনফিগারেশন', dc_cfg_sub: "অ্যাপের Settings থেকেই বদলান, কোড এডিট লাগে না।", dc_tap: 'ট্যাপ অ্যাকশন',
+  dc_tap_t: "When Interacting: Run Script বাছুন। উইজেটে ট্যাপ করলে মেনু খোলে: প্রিভিউ, টাইমটেবিল, সেটিংস ও ব্যাকআপ।",
   dc_hijri: 'হিজরি মাস', dc_hijri_t: 'অগ্রাধিকার: আপনার নিশ্চিত করা মাস (ডিভাইসে সংরক্ষিত), তারপর hijriStarts, তারপর hijriPlanned (নিশ্চিতকরণ অনুযায়ী সরানো), শেষে ট্যাবুলার ক্যালেন্ডার। ফুটারে * মানে চলতি মাস এখনো ঘোষিত নয়।',
   dc_upd: 'আপডেট', dc_upd_t: 'Releases থেকে নতুন .scriptable ফাইল প্রথমবারের মতোই ইনস্টল করুন; একই নামের পুরোনো স্ক্রিপ্ট বদলে যাবে। এই সাইটের ভার্সন তালিকা ও ডাউনলোড বাটন GitHub Releases থেকে নিজে থেকেই আপডেট হয়।',
   dc_cache: 'ক্যাশ ও প্রাইভেসি', dc_cache_t: 'লোকেশন, আবহাওয়া ও জায়গার নাম ডিভাইসে ক্যাশ হয় এবং ডিফল্টে প্রতি ১৫ মিনিটে রিফ্রেশ হয়। আবহাওয়া আসে Open-Meteo থেকে, গোলাকৃত স্থানাঙ্কে। আপডেট চেক দিনে একবার GitHub-কে জিজ্ঞেস করে, কিছু ডাউনলোড করে না।',
@@ -143,3 +143,7 @@ faq: {
     ['এই ওয়েবসাইট কি আসল উইজেট থেকে আলাদা?', 'এটি Scriptable API ইমুলেশনের মাধ্যমে আপনার ayyam.js চালায়। ফন্ট ও সিম্বল iOS-এর কাছাকাছি অনুকরণ, আর আসল রিফ্রেশের সময় iOS ঠিক করে।']
   ]}
 };
+
+/* extra labels */
+Object.assign(I18N.en, { c_open: 'Open Ayyam', c_note: 'Show a notification', c_nonote: 'Turn on notifications in Settings to see the real ones here.', tb_default: 'Default' });
+Object.assign(I18N.bn, { c_open: 'Ayyam খুলুন', c_note: 'নোটিফিকেশন দেখুন', c_nonote: 'আসল নোটিফিকেশন দেখতে Settings থেকে নোটিফিকেশন চালু করুন।', tb_default: 'ডিফল্ট' });

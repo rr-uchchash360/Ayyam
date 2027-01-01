@@ -1,11 +1,11 @@
-/* Ayyam Site v1.0.2
-   Changed: show live per-release asset download counts from the GitHub Releases API. */
+/* Ayyam Site v1.1.0
+   Changed: real app menu and settings in the phone, notification banners. */
 (function () {
   'use strict';
   const $ = (s, r) => (r || document).querySelector(s), $$ = (s, r) => [...(r || document).querySelectorAll(s)];
   const KEY = 'ayyam.ui.v1';
   // iPhone 14 widget point sizes: [medium/large width, medium height, large height, small side]
-  const DEV = { w: 390, h: 844, sizes: [338, 158, 354, 158] };
+  const DEV = { w: 393, h: 852, sizes: [338, 158, 354, 158] };
   const def = { lang: /^bn/i.test(navigator.language) ? 'bn' : 'en', theme: 'system', size: 'medium', wlang: null, wtheme: 'auto', cd: 'live', param: '', geo: false };
   let S = Object.assign({}, def);
   try { Object.assign(S, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch (e) {}
@@ -30,17 +30,46 @@
   }
   function renderData() {
     const l = S.lang, t = I18N[l], D = DATA, idx = l === 'bn' ? 2 : 1;
-    $('#features-grid').innerHTML = D.features[l].map((f, i) => `<article class="card"><span class="no">${String(i + 1).padStart(2, '0')}</span><h3>${f[0]}</h3><p>${f[1]}</p></article>`).join('');
+    renderAuto();
     $('#steps').innerHTML = D.steps[l].map((s, i) => `<li><span class="num">${i + 1}</span><div><h3>${s[0]}</h3><p>${s[1]}</p></div></li>`).join('');
-    $('#params-table').innerHTML = table([t.tb_param, t.tb_effect], D.params.map(p => [p[0], p[idx]]));
-    $('#config-table').innerHTML = table([t.tb_option, t.tb_effect], D.config.map(p => [p[0], p[idx]]));
     $('#faq-list').innerHTML = D.faq[l].map(q => `<details><summary>${q[0]}</summary><p>${q[1]}</p></details>`).join('');
+  }
+
+  /* ---------- built from ayyam.js, so a new version needs no site edit ---------- */
+  let META = null;
+  const pick = x => { const p = String(x).split('|'); return p[S.lang === 'bn' ? 1 : 0] || p[0]; };
+  const clean = x => pick(x).replace(/[&<>]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+  function renderAuto() {
+    const t = I18N[S.lang], idx = S.lang === 'bn' ? 2 : 1;
+    const line = SRC && /^\/\/ Widget Parameter[^:]*:(.*)$/m.exec(SRC);
+    if (line) $('#params-table').innerHTML = table([t.tb_param, t.tb_effect], line[1].split('·').map(x => x.trim()).filter(Boolean).map(tok => {
+      const known = DATA.params.find(p => p[0].replace(/\s/g, '') === tok.replace(/\s/g, ''));
+      return [clean(tok).replace(/\|/g, ' | ') || tok.replace(/\|/g, ' | '), known ? known[idx] : '–'];
+    }).map((r, i) => [line[1].split('·').map(x => x.trim()).filter(Boolean)[i].replace(/\|/g, ' | '), r[1]]));
+    if (!META) return;
+    const P = META.pages, cards = [], rows = [], seen = {};
+    const value = (k, type) => { const v = META.values[k]; if (typeof v === 'boolean') return v ? '✓' : '✗';
+      const o = Array.isArray(type) && Array.isArray(type[0]) && type.find(x => x[0] === v); return o ? clean(o[1]) : v == null || v === '' ? '–' : clean(typeof v === 'object' ? JSON.stringify(v) : v); };
+    const walk = (key, title) => {
+      if (seen[key] || !P[key]) return; seen[key] = 1;
+      const own = P[key].filter(i => i[0][0] !== '@');
+      if (title && own.length) cards.push([title, own.map(i => clean(i[1])).join(', ')]);
+      own.forEach(i => rows.push([(title ? clean(title) + ': ' : '') + clean(i[1]), value(i[0], i[2])]));
+      P[key].filter(i => i[0][0] === '@').forEach(i => walk(i[0].slice(1), i[1]));
+    };
+    walk('home', 'General|সাধারণ');
+    $('#features-grid').innerHTML = cards.map(c => `<article class="card"><h3>${clean(c[0])}</h3><p>${c[1]}</p></article>`).join('');
+    $('#config-table').innerHTML = `<table><thead><tr><th>${t.tb_option}</th><th>${t.tb_default}</th></tr></thead><tbody>${rows.map(r => `<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('')}</tbody></table>`;
+  }
+  async function loadMeta() {
+    if (!SRC) await loadSource();
+    if (SRC) { try { META = await AyyamRuntime.inspect(SRC, DEV); } catch (e) { console.error(e); } }
+    renderAuto();
   }
 
   /* ---------- segmented controls ---------- */
   function syncSegs() {
     $$('[data-seg]').forEach(b => b.setAttribute('aria-pressed', String(S[b.dataset.seg] === b.dataset.val)));
-    const cd = $$('[data-seg=cd]'); cd.forEach(b => { b.disabled = S.wlang !== 'bn'; });
     $('#geo').checked = !!S.geo; $('#param').value = S.param;
   }
   $$('[data-seg]').forEach(b => b.addEventListener('click', () => {
@@ -83,6 +112,7 @@
   const tile = (t, i, x, y, lbl) => `<div class="app" style="left:${x}px;top:${y}px"><div class="tile" style="--h:${(i * 47 + 205) % 360}">${glyph(t[1])}</div>${lbl ? `<span>${t[0]}</span>` : ''}</div>`;
   let phone = null;
   function buildPhone() {
+    AyyamRuntime.dismiss();
     const D = DEV, SZ = D.sizes, W = SZ[0], m = (D.w - W) / 2, top = D.home ? 38 : 62, P = 92;
     const colX = i => m + i * (W - 60) / 3, fam = S.size;
     const wh = fam === 'small' ? [SZ[3], SZ[3]] : fam === 'medium' ? [W, SZ[1]] : [W, SZ[2]];
@@ -96,13 +126,14 @@
     const el = $('#phone'); el.className = 'phone' + (D.home ? ' hb' : '');
     el.style.setProperty('--pw', D.w + 'px'); el.style.setProperty('--ph', D.h + 'px');
     el.innerHTML = `<div class="screen"><div class="wall"></div>
-      <div class="sbar"><b id="sclock"></b><i></i><span>${'<svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx=".8"/><rect x="4.7" y="5" width="3" height="6" rx=".8"/><rect x="9.4" y="2.5" width="3" height="8.5" rx=".8"/><rect x="14" y="0" width="3" height="11" rx=".8"/></svg><svg width="25" height="12" viewBox="0 0 25 12" fill="none" stroke="currentColor"><rect x=".5" y=".5" width="21" height="11" rx="3.2" opacity=".5"/><rect x="2" y="2" width="16" height="8" rx="2" fill="currentColor" stroke="none"/></svg>'}</span></div>
+      <div class="sbar"><b id="sclock"></b><i></i><span>${'<svg width="17" height="11" viewBox="0 0 17 11" fill="currentColor"><rect x="0" y="7" width="3" height="4" rx=".8"/><rect x="4.7" y="5" width="3" height="6" rx=".8"/><rect x="9.4" y="2.5" width="3" height="8.5" rx=".8"/><rect x="14" y="0" width="3" height="11" rx=".8"/></svg><svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M8 12l2.4-3a3.8 3.8 0 0 0-4.8 0zM3.6 6.5l1.5 1.9a4.6 4.6 0 0 1 5.8 0l1.5-1.9a7 7 0 0 0-8.800 0zM0 2l1.5 1.9a10.400 10.400 0 0 1 13 0L16 2A12.800 12.800 0 0 0 0 2z"/></svg><svg width="25" height="12" viewBox="0 0 25 12" fill="none" stroke="currentColor"><rect x=".5" y=".5" width="21" height="11" rx="3.2" opacity=".5"/><rect x="2" y="2" width="16" height="8" rx="2" fill="currentColor" stroke="none"/></svg>'}</span></div>
       ${D.home ? '' : '<div class="island"></div>'}
       <div class="dock" style="left:${m - 10}px;width:${W + 20}px"></div>
       <div class="apps" aria-hidden="true">${html}</div>
-      <div class="dots" aria-hidden="true"><i class="on"></i><i></i><i></i></div>
+      <div class="search" aria-hidden="true">Search</div>
+      <span class="wname" style="left:${m}px;width:${wh[0]}px;top:${top + wh[1] + 5}px">Scriptable</span>
       <button class="wslot" id="wslot" style="left:${m}px;top:${top}px;width:${wh[0]}px;height:${wh[1]}px" aria-label="Ayyam widget"></button>
-      ${D.home ? '<div class="hbtn"></div>' : '<div class="hind"></div>'}</div>`;
+      ${D.home ? '<div class="hbtn"></div>' : '<button class="hind" aria-label="Home"></button>'}</div>`;
     $('#wslot').addEventListener('click', () => run('app'));
     phone = el; fitPhone(); tickClock();
   }
@@ -132,12 +163,13 @@
       if (force || !SRC) await loadSource();
       if (!SRC) { updateStatus(); return; }
       const D = DEV;
-      const param = [S.wlang, S.wtheme, S.wlang === 'bn' ? S.cd : '', S.param].filter(Boolean).join(',');
-      const rt = AyyamRuntime.create({ mode, family: S.size, param, dark: isDark(), useGeo: S.geo, device: { w: D.w, h: D.h, sizes: D.sizes },
+      const param = [S.wlang, S.wtheme === 'auto' ? '' : S.wtheme, S.cd === 'time' ? 'time' : '', S.param].filter(Boolean).join(',');
+      const rt = AyyamRuntime.create({ mode, family: S.size, param: mode === 'app' ? S.wlang : param, dark: isDark(), useGeo: S.geo, device: { w: D.w, h: D.h, sizes: D.sizes },
         onRerun: () => schedule(100, true) });
       st.err = '';
       try { await rt.run(SRC); } catch (e) { st.err = String(e && e.message || e); console.error(e); }
       st.run = new Date();
+      if (mode === 'app') { adoptSettings(); again = true; }
       if (mode === 'widget' && rt.widget) {
         const slot = $('#wslot'), wh = [slot.offsetWidth, slot.offsetHeight], el = AyyamRuntime.render(rt.widget, wh[0], wh[1]);
         slot.replaceChildren(el); el._fit();
@@ -146,6 +178,30 @@
       }
     } finally { busy = false; updateStatus(); if (again) { again = false; schedule(0); } }
   }
+
+  /* ---------- in-app settings and notifications ---------- */
+  function adoptSettings() {
+    try {
+      const f = JSON.parse(localStorage.getItem('ayyam.fs.v1')).f['/Documents/config.ayyam/settings.json'], c = JSON.parse(f.c);
+      if (c.language) S.wlang = c.language;
+      if (c.theme) S.wtheme = 'auto';
+      if (c.bnCountdown) S.cd = c.bnCountdown;
+      save(); syncSegs();
+    } catch (e) {}
+  }
+  function banner(n) {
+    const sc = $('#phone .screen'); if (!sc) return;
+    const b = document.createElement('button'); b.className = 'banner';
+    const t = document.createElement('b'), p = document.createElement('span'); t.textContent = n.title; p.textContent = n.body;
+    b.append(t, p); b.onclick = () => { b.remove(); run('app'); };
+    $$('.banner', sc).forEach(x => x.remove()); sc.appendChild(b); setTimeout(() => b.remove(), 7000);
+  }
+  AyyamRuntime.onNotify = banner;
+  $('#open-app').addEventListener('click', () => run('app'));
+  $('#test-note').addEventListener('click', () => {
+    const n = AyyamRuntime.pending().sort((a, b) => a.time - b.time)[0];
+    banner(n || { title: 'Ayyam', body: I18N[S.lang].c_nonote });
+  });
 
   /* ---------- repo + GitHub Releases ---------- */
   const meta = $('meta[name=ayyam-repo]');
@@ -210,6 +266,10 @@
   $('#menu').addEventListener('click', () => document.body.classList.toggle('nav-open'));
   $$('.nav a').forEach(a => a.addEventListener('click', () => document.body.classList.remove('nav-open')));
 
-  applyTheme(); applyLang(); syncSegs(); buildPhone(); loadReleases();
+  $('#phone-wrap').addEventListener('click', e => {
+    if (!e.target.closest('.hind')) return;
+    const c = $('#phone .ov-close'); if (c) c.click(); else AyyamRuntime.dismiss();
+  });
+  applyTheme(); applyLang(); syncSegs(); buildPhone(); loadReleases(); loadMeta();
   Promise.all([document.fonts.load('500 10px Inter'), document.fonts.load('500 10px "Noto Sans Bengali"')].map(p => p.catch(() => 0))).then(() => run('widget', true));
 })();
